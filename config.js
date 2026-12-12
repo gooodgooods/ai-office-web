@@ -1,4 +1,4 @@
 window.AI_OFFICE_CONFIG = {
-  GOOGLE_CLIENT_ID: "YOUR_GOOGLE_CLIENT_ID.apps.googleusercontent.com",
-  RELAY_URL: "https://YOUR-RELAY-SERVICE.onrender.com",
+  GOOGLE_CLIENT_ID: "442205521291-dokn0serr7hvtjluvjp20krqhr0mi7um.apps.googleusercontent.com",
+  RELAY_URL: "https://ai-office-relay-yx7g.onrender.com",
 };
