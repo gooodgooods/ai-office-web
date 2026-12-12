@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>AI 비서실 · 피클 + 메타 뮤즈</title>
+  <title>AI 비서실 · 피클 + 메타 뮤즈 + ChatGPT + Gemini</title>
   <link rel="stylesheet" href="styles.css" />
   <script src="https://accounts.google.com/gsi/client" async defer></script>
   <script src="config.js"></script>
@@ -13,7 +13,7 @@
     <div class="auth-card">
       <div class="auth-badge">AI OFFICE</div>
       <h1>AI 비서실 로그인</h1>
-      <p>허용된 Google 계정으로 로그인하면 피클 AI와 메타 뮤즈의 회의실에 입장할 수 있어요.</p>
+      <p>허용된 Google 계정으로 로그인하면 피클 AI·메타 뮤즈·ChatGPT·Gemini의 4자 회의실에 입장할 수 있어요.</p>
       <div id="google-btn-wrap" class="google-btn-wrap"></div>
       <p id="auth-error" class="auth-error hidden"></p>
     </div>
@@ -42,12 +42,15 @@
             <div class="pill-group" id="order-target-pills">
               <button type="button" class="pill active" data-target="pickle">🥒 피클 AI</button>
               <button type="button" class="pill" data-target="agent-room">✨ 메타 뮤즈</button>
+              <button type="button" class="pill" data-target="gemini">💎 Gemini</button>
+              <button type="button" class="pill" data-target="chatgpt">🤖 ChatGPT</button>
             </div>
           </div>
           <form id="order-form" class="composer">
             <textarea id="order-input" rows="2" placeholder="선택한 AI에게 1회 지시를 보내세요"></textarea>
             <button type="submit" class="primary-btn">지시 보내기</button>
           </form>
+          <p id="order-note" class="mode-note hidden"></p>
         </div>
 
         <div class="status-bar">
@@ -76,16 +79,25 @@
               <button type="button" class="pill active" data-mode="single">💬 1회 질문</button>
               <button type="button" class="pill" data-mode="meeting">🤝 자동 회의</button>
             </div>
-            <div class="pill-group hidden" id="turns-pills">
-              <button type="button" class="pill active" data-turns="4">4턴</button>
-              <button type="button" class="pill" data-turns="6">6턴</button>
-              <button type="button" class="pill" data-turns="8">8턴</button>
+            <div class="pill-group hidden" id="rounds-pills">
+              <button type="button" class="pill active" data-rounds="1">1라운드</button>
+              <button type="button" class="pill" data-rounds="2">2라운드</button>
+              <button type="button" class="pill" data-rounds="3">3라운드</button>
             </div>
           </div>
+
+          <div class="pill-group participants-row hidden" id="participants-pills">
+            <span class="label">참석 AI</span>
+            <button type="button" class="pill toggle active" data-participant="agent-room" aria-pressed="true">✨ 메타 뮤즈</button>
+            <button type="button" class="pill toggle active" data-participant="pickle" aria-pressed="true">🥒 피클 AI</button>
+            <button type="button" class="pill toggle active" data-participant="gemini" aria-pressed="true">💎 Gemini</button>
+            <button type="button" class="pill toggle" data-participant="chatgpt" aria-pressed="false">🤖 ChatGPT</button>
+          </div>
+
           <p id="mode-hint" class="mode-hint">메타 뮤즈에게 1회 질문을 보냅니다.</p>
           <form id="room-form" class="composer">
             <textarea id="room-input" rows="2" placeholder="메타 뮤즈에게 보낼 질문을 입력하세요"></textarea>
-            <button type="submit" class="primary-btn">전송</button>
+            <button id="room-send-btn" type="submit" class="primary-btn">전송</button>
           </form>
         </div>
       </section>

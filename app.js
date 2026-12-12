@@ -6,11 +6,25 @@
   const SESSION_TOKEN_KEY = "ai_office_session_token";
   const SESSION_USER_KEY = "ai_office_session_user";
   const MODE_KEY = "ai_office_room_mode";
-  const TURNS_KEY = "ai_office_meeting_turns";
+  const ROUNDS_KEY = "ai_office_meeting_rounds";
+  const PARTICIPANTS_KEY = "ai_office_meeting_participants";
+
+  // 라운드로빈 순서: 메타 뮤즈 → 피클 AI → Gemini → ChatGPT
+  const PARTICIPANT_ORDER = ["agent-room", "pickle", "gemini", "chatgpt"];
+  const DEFAULT_PARTICIPANTS = ["agent-room", "pickle", "gemini"];
+  const MAX_MEETING_TURNS = 12;
+
+  const SPEAKERS = {
+    pickle: { label: "피클 AI", emoji: "🥒", theme: "pickle" },
+    "agent-room": { label: "메타 뮤즈", emoji: "✨", theme: "muse" },
+    chatgpt: { label: "ChatGPT", emoji: "🤖", theme: "chatgpt" },
+    gemini: { label: "Gemini", emoji: "💎", theme: "gemini" },
+  };
 
   let orderTarget = "pickle";
   let roomMode = sessionStorage.getItem(MODE_KEY) || "single";
-  let meetingTurns = Number(sessionStorage.getItem(TURNS_KEY) || "4") || 4;
+  let meetingRounds = Number(sessionStorage.getItem(ROUNDS_KEY) || "1") || 1;
+  let participants = loadParticipants();
   let hiddenBeforeTs = null;
   let ordersTimer = null;
   let roomTimer = null;
@@ -19,6 +33,33 @@
   const appShell = document.getElementById("app-shell");
   const authError = document.getElementById("auth-error");
   const userEmailEl = document.getElementById("user-email");
+
+  function loadParticipants() {
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(PARTICIPANTS_KEY) || "null");
+      if (Array.isArray(saved)) {
+        const clean = PARTICIPANT_ORDER.filter((k) => saved.includes(k));
+        if (clean.length) return clean;
+      }
+    } catch (_) {}
+    return [...DEFAULT_PARTICIPANTS];
+  }
+
+  function saveParticipants() {
+    sessionStorage.setItem(PARTICIPANTS_KEY, JSON.stringify(participants));
+  }
+
+  function speakerInfo(source) {
+    return SPEAKERS[source] || { label: source || "AI", emoji: "🤖", theme: "muse" };
+  }
+
+  function selectedParticipants() {
+    return PARTICIPANT_ORDER.filter((k) => participants.includes(k));
+  }
+
+  function meetingTurnCount() {
+    return selectedParticipants().length * meetingRounds;
+  }
 
   function getToken() {
     return sessionStorage.getItem(SESSION_TOKEN_KEY) || "";
@@ -61,10 +102,6 @@
     return String(text || "").replace(/^\[자동 회의 \d+\/\d+\]\s*주제:\s*/m, "").trim();
   }
 
-  function speakerLabel(source) {
-    return source === "pickle" ? "피클 AI" : "메타 뮤즈";
-  }
-
   async function refreshOrders() {
     if (!getToken()) return;
     try {
@@ -80,11 +117,12 @@
       listEl.innerHTML = "";
 
       for (const it of combined) {
+        const info = speakerInfo(it.source);
         const card = document.createElement("div");
-        card.className = "order-item";
+        card.className = `order-item order-${info.theme}`;
         const meta = document.createElement("div");
         meta.className = "order-meta";
-        meta.textContent = `${speakerLabel(it.source)} · ${it.status === "done" ? "완료" : "대기 중"}`;
+        meta.textContent = `${info.emoji} ${info.label} · ${it.status === "done" ? "완료" : "대기 중"}`;
         const q = document.createElement("div");
         q.className = "order-q";
         q.textContent = it.message;
@@ -92,7 +130,7 @@
 
         if (it.status === "done") {
           const a = document.createElement("div");
-          a.className = "order-a";
+          a.className = `order-a ${it.auto_error ? "error" : ""}`;
           a.textContent = it.reply || "";
           card.appendChild(a);
           if (!it.acked) {
@@ -130,6 +168,7 @@
         const isMeeting = Boolean(it.meeting_id);
         const turn = Number(it.turn_index || 1);
         const maxTurns = Number(it.max_turns || 1);
+        const info = speakerInfo(it.source);
 
         if (!isMeeting || turn === 1) {
           const meRow = document.createElement("div");
@@ -150,27 +189,25 @@
         } else {
           const div = document.createElement("div");
           div.className = "relay-divider";
-          const targetName = it.source === "pickle" ? "피클AI" : "메타뮤즈";
-          div.textContent = `🤝 회의 ${turn}/${maxTurns} · ${targetName}에게 전달 중`;
+          div.textContent = `🤝 회의 ${turn}/${maxTurns} · ${info.emoji} ${info.label}에게 전달 중`;
           feedEl.appendChild(div);
         }
 
         if (it.status === "done" && it.reply) {
-          const isPickle = it.source === "pickle";
           const aiRow = document.createElement("div");
           aiRow.className = "msg-row ai";
 
           const head = document.createElement("div");
           head.className = "ai-head";
           const av = document.createElement("span");
-          av.className = `avatar ${isPickle ? "pickle" : "muse"}`;
-          av.textContent = isPickle ? "🥒" : "✨";
+          av.className = `avatar ${info.theme}`;
+          av.textContent = info.emoji;
           const nm = document.createElement("span");
-          nm.textContent = speakerLabel(it.source);
+          nm.textContent = info.label;
           head.append(av, nm);
 
           const bubble = document.createElement("div");
-          bubble.className = `bubble ${isPickle ? "pickle" : "muse"}`;
+          bubble.className = `bubble ${info.theme}${it.auto_error ? " error" : ""}`;
           if (isMeeting) {
             const badge = document.createElement("div");
             badge.className = "turn-badge";
@@ -206,29 +243,71 @@
     roomTimer = null;
   }
 
+  function syncOrderNote() {
+    const note = document.getElementById("order-note");
+    if (orderTarget === "chatgpt") {
+      note.textContent = "ChatGPT 자동 응답은 서버에 OPENAI_API_KEY가 설정된 경우에만 동작합니다. 미설정이면 대기 상태로 남습니다.";
+      note.classList.remove("hidden");
+    } else if (orderTarget === "gemini") {
+      note.textContent = "Gemini 자동 응답은 서버에 GEMINI_API_KEY가 설정된 경우에만 동작합니다. 미설정이면 대기 상태로 남습니다.";
+      note.classList.remove("hidden");
+    } else {
+      note.classList.add("hidden");
+    }
+  }
+
   function syncModeUI() {
     sessionStorage.setItem(MODE_KEY, roomMode);
-    sessionStorage.setItem(TURNS_KEY, String(meetingTurns));
+    sessionStorage.setItem(ROUNDS_KEY, String(meetingRounds));
+    saveParticipants();
 
     document.querySelectorAll("#mode-toggle .pill").forEach((b) => {
       b.classList.toggle("active", b.dataset.mode === roomMode);
     });
-    const turnsPills = document.getElementById("turns-pills");
+
+    const roundsPills = document.getElementById("rounds-pills");
+    const participantsPills = document.getElementById("participants-pills");
     const hint = document.getElementById("mode-hint");
     const input = document.getElementById("room-input");
+    const sendBtn = document.getElementById("room-send-btn");
+    const picked = selectedParticipants();
+
+    participantsPills.querySelectorAll(".pill.toggle").forEach((b) => {
+      const on = picked.includes(b.dataset.participant);
+      b.classList.toggle("active", on);
+      b.setAttribute("aria-pressed", on ? "true" : "false");
+    });
 
     if (roomMode === "meeting") {
-      turnsPills.classList.remove("hidden");
-      turnsPills.querySelectorAll(".pill").forEach((b) => {
-        b.classList.toggle("active", Number(b.dataset.turns) === meetingTurns);
+      roundsPills.classList.remove("hidden");
+      participantsPills.classList.remove("hidden");
+      roundsPills.querySelectorAll(".pill").forEach((b) => {
+        b.classList.toggle("active", Number(b.dataset.rounds) === meetingRounds);
       });
-      hint.textContent = `메타 뮤즈와 피클 AI가 총 ${meetingTurns}턴 동안 자동으로 회의를 진행합니다.`;
-      input.placeholder = `${meetingTurns}턴 자동 회의 주제를 입력하세요`;
+
+      const turns = meetingTurnCount();
+      if (picked.length < 2) {
+        hint.textContent = "자동 회의는 AI를 2명 이상 선택해야 시작할 수 있습니다.";
+        sendBtn.disabled = true;
+      } else if (turns > MAX_MEETING_TURNS) {
+        hint.textContent = `회의는 최대 ${MAX_MEETING_TURNS}턴까지 가능합니다. 라운드를 줄여 주세요.`;
+        sendBtn.disabled = true;
+      } else {
+        const order = picked.map((k) => speakerInfo(k).label).join(" → ");
+        hint.textContent = `${picked.length}자 회의 · ${order} 순서로 ${meetingRounds}라운드, 총 ${turns}턴 진행합니다.`;
+        sendBtn.disabled = false;
+      }
+      input.rows = 2;
+      input.placeholder = "자동 회의 주제를 입력하세요";
     } else {
-      turnsPills.classList.add("hidden");
+      roundsPills.classList.add("hidden");
+      participantsPills.classList.add("hidden");
       hint.textContent = "메타 뮤즈에게 1회 질문을 보냅니다.";
       input.placeholder = "메타 뮤즈에게 보낼 질문을 입력하세요";
+      sendBtn.disabled = false;
     }
+
+    syncOrderNote();
   }
 
   function enterApp(user) {
@@ -287,6 +366,7 @@
       orderTarget = btn.dataset.target;
       document.querySelectorAll("#order-target-pills .pill").forEach((b) => b.classList.remove("active"));
       btn.classList.add("active");
+      syncOrderNote();
     });
   });
 
@@ -297,9 +377,21 @@
     });
   });
 
-  document.querySelectorAll("#turns-pills .pill").forEach((btn) => {
+  document.querySelectorAll("#rounds-pills .pill").forEach((btn) => {
     btn.addEventListener("click", () => {
-      meetingTurns = Number(btn.dataset.turns);
+      meetingRounds = Number(btn.dataset.rounds);
+      syncModeUI();
+    });
+  });
+
+  document.querySelectorAll("#participants-pills .pill.toggle").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const key = btn.dataset.participant;
+      if (participants.includes(key)) {
+        participants = participants.filter((p) => p !== key);
+      } else {
+        participants = PARTICIPANT_ORDER.filter((k) => k === key || participants.includes(k));
+      }
       syncModeUI();
     });
   });
@@ -322,15 +414,31 @@
     const input = document.getElementById("room-input");
     const text = input.value.trim();
     if (!text) return;
-    input.value = "";
-    await api("/api/muse-chat/send", {
-      method: "POST",
-      body: JSON.stringify({
-        message: text,
-        source: "agent-room",
-        meeting_turns: roomMode === "meeting" ? meetingTurns : 1,
-      }),
-    });
+
+    if (roomMode === "meeting") {
+      const picked = selectedParticipants();
+      const turns = meetingTurnCount();
+      if (picked.length < 2 || turns > MAX_MEETING_TURNS) {
+        syncModeUI();
+        return;
+      }
+      input.value = "";
+      await api("/api/muse-chat/send", {
+        method: "POST",
+        body: JSON.stringify({
+          message: text,
+          source: picked[0],
+          meeting_turns: turns,
+          participants: picked,
+        }),
+      });
+    } else {
+      input.value = "";
+      await api("/api/muse-chat/send", {
+        method: "POST",
+        body: JSON.stringify({ message: text, source: "agent-room", meeting_turns: 1 }),
+      });
+    }
     refreshRoom();
   });
 
