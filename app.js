@@ -9,9 +9,9 @@
   const ROUNDS_KEY = "ai_office_meeting_rounds";
   const PARTICIPANTS_KEY = "ai_office_meeting_participants";
 
-  // 라운드로빈 순서: 메타 뮤즈 → 피클 AI → Gemini → ChatGPT
-  const PARTICIPANT_ORDER = ["agent-room", "pickle", "gemini", "chatgpt"];
-  const DEFAULT_PARTICIPANTS = ["agent-room", "pickle", "gemini"];
+  // 라운드로빈 순서: Gemini → 피클 AI → 메타 뮤즈 → ChatGPT
+  const PARTICIPANT_ORDER = ["gemini", "pickle", "agent-room", "chatgpt"];
+  const DEFAULT_PARTICIPANTS = ["gemini", "pickle", "agent-room"];
   const MAX_MEETING_TURNS = 12;
 
   const SPEAKERS = {
