@@ -15,10 +15,10 @@
   const MAX_MEETING_TURNS = 12;
 
   const SPEAKERS = {
-    pickle: { label: "피클 AI", emoji: "🥒", theme: "pickle" },
-    "agent-room": { label: "메타 뮤즈", emoji: "✨", theme: "muse" },
+    pickle: { label: "오이지", emoji: "🥒", theme: "pickle" },
+    "agent-room": { label: "무좀이", emoji: "✨", theme: "muse" },
     chatgpt: { label: "ChatGPT", emoji: "🤖", theme: "chatgpt" },
-    gemini: { label: "Gemini", emoji: "💎", theme: "gemini" },
+    gemini: { label: "제미나이", emoji: "💎", theme: "gemini" },
   };
 
   let orderTarget = "pickle";
@@ -305,8 +305,8 @@
     } else {
       roundsPills.classList.add("hidden");
       participantsPills.classList.add("hidden");
-      hint.textContent = "메타 뮤즈에게 1회 질문을 보냅니다.";
-      input.placeholder = "메타 뮤즈에게 보낼 질문을 입력하세요";
+      hint.textContent = "무좀이에게 1회 질문을 보냅니다.";
+      input.placeholder = "무좀이에게 보낼 질문을 입력하세요";
       sendBtn.disabled = false;
     }
 

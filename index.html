@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>AI 비서실 · 피클 + 메타 뮤즈 + ChatGPT + Gemini</title>
+  <title>AI 비서실 · 제미나이 + 오이지 + 무좀이 + ChatGPT</title>
   <link rel="stylesheet" href="styles.css" />
   <script src="https://accounts.google.com/gsi/client" async defer></script>
   <script src="config.js"></script>
@@ -13,7 +13,7 @@
     <div class="auth-card">
       <div class="auth-badge">AI OFFICE</div>
       <h1>AI 비서실 로그인</h1>
-      <p>허용된 Google 계정으로 로그인하면 피클 AI·메타 뮤즈·ChatGPT·Gemini의 4자 회의실에 입장할 수 있어요.</p>
+      <p>허용된 Google 계정으로 로그인하면 제미나이·오이지·무좀이·ChatGPT 회의실에 입장할 수 있어요.</p>
       <div id="google-btn-wrap" class="google-btn-wrap"></div>
       <p id="auth-error" class="auth-error hidden"></p>
     </div>
@@ -41,9 +41,9 @@
           <div class="target-row">
             <span class="label">대상 선택</span>
             <div class="pill-group" id="order-target-pills">
-              <button type="button" class="pill active" data-target="pickle">🥒 피클 AI</button>
-              <button type="button" class="pill" data-target="agent-room">✨ 메타 뮤즈</button>
-              <button type="button" class="pill" data-target="gemini">💎 Gemini</button>
+              <button type="button" class="pill active" data-target="pickle">🥒 오이지</button>
+              <button type="button" class="pill" data-target="agent-room">✨ 무좀이</button>
+              <button type="button" class="pill" data-target="gemini">💎 제미나이</button>
               <button type="button" class="pill" data-target="chatgpt">🤖 ChatGPT</button>
             </div>
           </div>
@@ -89,15 +89,15 @@
 
           <div class="pill-group participants-row hidden" id="participants-pills">
             <span class="label">참석 AI</span>
-            <button type="button" class="pill toggle active" data-participant="gemini" aria-pressed="true">💎 Gemini</button>
-            <button type="button" class="pill toggle active" data-participant="pickle" aria-pressed="true">🥒 피클 AI</button>
-            <button type="button" class="pill toggle active" data-participant="agent-room" aria-pressed="true">✨ 메타 뮤즈</button>
+            <button type="button" class="pill toggle active" data-participant="gemini" aria-pressed="true">💎 제미나이</button>
+            <button type="button" class="pill toggle active" data-participant="pickle" aria-pressed="true">🥒 오이지</button>
+            <button type="button" class="pill toggle active" data-participant="agent-room" aria-pressed="true">✨ 무좀이</button>
             <button type="button" class="pill toggle" data-participant="chatgpt" aria-pressed="false">🤖 ChatGPT</button>
           </div>
 
-          <p id="mode-hint" class="mode-hint">메타 뮤즈에게 1회 질문을 보냅니다.</p>
+          <p id="mode-hint" class="mode-hint">무좀이에게 1회 질문을 보냅니다.</p>
           <form id="room-form" class="composer">
-            <textarea id="room-input" rows="2" placeholder="메타 뮤즈에게 보낼 질문을 입력하세요"></textarea>
+            <textarea id="room-input" rows="2" placeholder="무좀이에게 보낼 질문을 입력하세요"></textarea>
             <button id="room-send-btn" type="submit" class="primary-btn">전송</button>
           </form>
         </div>
