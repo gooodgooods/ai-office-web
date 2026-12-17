@@ -307,3 +307,14 @@ body {
   .primary-btn { width: 100%; }
   .msg-row { max-width: 92%; }
 }
+
+/* === PC 연결(ChatGPT) 전용 토큰 카드 === */
+.worker-card h2 { margin: 0 0 8px; font-size: 1.05rem; }
+.worker-select { padding: 6px 10px; border-radius: 8px; border: 1px solid #d5dae2; background: #fff; }
+.worker-actions { display: flex; gap: 8px; margin: 12px 0; }
+.worker-token-box { background: #f6f8fb; border: 1px solid #d5dae2; border-radius: 10px; padding: 12px; margin: 12px 0; }
+.worker-meta { margin: 0 0 8px; font-size: 0.85rem; color: #374151; }
+.worker-secret-row { display: flex; gap: 8px; align-items: center; }
+.worker-secret-row input { flex: 1; padding: 8px 10px; border: 1px solid #d5dae2; border-radius: 8px; font-family: monospace; }
+.worker-revoke-manual { margin-top: 16px; padding-top: 12px; border-top: 1px solid #e5e7eb; }
+.danger-btn { color: #b91c1c; border-color: #fca5a5; }

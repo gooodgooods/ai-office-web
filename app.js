@@ -68,6 +68,9 @@
   function clearSession(msg = "") {
     sessionStorage.removeItem(SESSION_TOKEN_KEY);
     sessionStorage.removeItem(SESSION_USER_KEY);
+    if (typeof clearTransientWorkerToken === "function") {
+      clearTransientWorkerToken();
+    }
     stopPolling();
     appShell.classList.add("hidden");
     authGate.classList.remove("hidden");
@@ -456,6 +459,116 @@
     document.getElementById("room-restore-btn").classList.add("hidden");
     refreshRoom();
   });
+
+  // --- 전용 워커 토큰 관리 (메모리 일회성, 저장소/URL 비저장) ---
+  let transientWorkerToken = "";
+  let transientWorkerJti = "";
+
+  const workerIssueBtn = document.getElementById("worker-issue-btn");
+  const workerRevokeBtn = document.getElementById("worker-revoke-btn");
+  const workerTokenBox = document.getElementById("worker-token-box");
+  const workerTokenDisplay = document.getElementById("worker-token-display");
+  const workerMetaText = document.getElementById("worker-meta-text");
+  const workerCopyBtn = document.getElementById("worker-copy-btn");
+  const workerHideBtn = document.getElementById("worker-hide-btn");
+  const workerTtlSelect = document.getElementById("worker-ttl-select");
+  const workerStatusMsg = document.getElementById("worker-status-msg");
+  const workerRevokeJtiInput = document.getElementById("worker-revoke-jti-input");
+  const workerRevokeManualBtn = document.getElementById("worker-revoke-manual-btn");
+
+  function setWorkerStatus(msg, isError = false) {
+    if (!workerStatusMsg) return;
+    workerStatusMsg.textContent = msg;
+    workerStatusMsg.classList.remove("hidden");
+    workerStatusMsg.style.color = isError ? "#c62828" : "";
+  }
+
+  function clearTransientWorkerToken() {
+    transientWorkerToken = "";
+    transientWorkerJti = "";
+    if (workerTokenDisplay) workerTokenDisplay.value = "";
+    if (workerTokenBox) workerTokenBox.classList.add("hidden");
+    if (workerRevokeBtn) workerRevokeBtn.classList.add("hidden");
+  }
+
+  if (workerIssueBtn) {
+    workerIssueBtn.addEventListener("click", async () => {
+      if (!getToken()) {
+        setWorkerStatus("로그인한 본인만 전용 토큰을 발급할 수 있습니다.", true);
+        return;
+      }
+      const ttlSeconds = Number(workerTtlSelect ? workerTtlSelect.value : 3600) || 3600;
+      const hours = Math.round(ttlSeconds / 3600);
+      const confirmed = window.confirm(
+        `본인 회의의 chatgpt 차례에만 유효한 ${hours}시간 만료 전용 토큰을 발급할까요?\n(마스터키는 사용되지 않으며, 언제든 즉시 폐기할 수 있습니다.)`
+      );
+      if (!confirmed) return;
+
+      try {
+        const res = await api("/api/worker-tokens", {
+          method: "POST",
+          body: JSON.stringify({ ttl_seconds: ttlSeconds }),
+        });
+        transientWorkerToken = String(res.token || "");
+        transientWorkerJti = String((res.meta && res.meta.jti) || "");
+        workerTokenDisplay.value = transientWorkerToken;
+        workerMetaText.textContent = `토큰 ID: ${transientWorkerJti} · 범위: 본인 회의 chatgpt 전용 · 만료: ${hours}시간`;
+        workerTokenBox.classList.remove("hidden");
+        workerRevokeBtn.classList.remove("hidden");
+        if (workerRevokeJtiInput) workerRevokeJtiInput.value = transientWorkerJti;
+        setWorkerStatus("전용 토큰이 발급되었습니다. 복사 후 화면에서 지우세요.");
+      } catch (err) {
+        setWorkerStatus(`발급 실패: ${err.message}`, true);
+      }
+    });
+  }
+
+  if (workerCopyBtn) {
+    workerCopyBtn.addEventListener("click", async () => {
+      if (!transientWorkerToken) return;
+      try {
+        await navigator.clipboard.writeText(transientWorkerToken);
+        setWorkerStatus("클립보드에 복사되었습니다. PC 프로그램에 붙여넣은 뒤 '지우기'를 눌러 주세요.");
+      } catch (_) {
+        setWorkerStatus("자동 복사에 실패했습니다. 직접 선택해 복사해 주세요.", true);
+      }
+    });
+  }
+
+  if (workerHideBtn) {
+    workerHideBtn.addEventListener("click", () => {
+      clearTransientWorkerToken();
+      setWorkerStatus("화면과 메모리에서 토큰을 비웠습니다.");
+    });
+  }
+
+  async function revokeByJti(jti) {
+    const clean = String(jti || "").trim();
+    if (!clean) {
+      setWorkerStatus("폐기할 토큰 ID(jti)를 입력하세요.", true);
+      return;
+    }
+    if (!window.confirm(`토큰(${clean})을 즉시 폐기하시겠습니까?`)) return;
+    try {
+      await api("/api/worker-tokens/revoke", {
+        method: "POST",
+        body: JSON.stringify({ jti: clean }),
+      });
+      if (clean === transientWorkerJti) clearTransientWorkerToken();
+      setWorkerStatus(`토큰(${clean})이 즉시 폐기되었습니다.`);
+    } catch (err) {
+      setWorkerStatus(`폐기 실패: ${err.message}`, true);
+    }
+  }
+
+  if (workerRevokeBtn) {
+    workerRevokeBtn.addEventListener("click", () => revokeByJti(transientWorkerJti));
+  }
+  if (workerRevokeManualBtn) {
+    workerRevokeManualBtn.addEventListener("click", () =>
+      revokeByJti(workerRevokeJtiInput ? workerRevokeJtiInput.value : "")
+    );
+  }
 
   window.addEventListener("load", () => {
     initGoogleButton();
