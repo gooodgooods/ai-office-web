@@ -72,6 +72,9 @@
     if (typeof clearTransientWorkerToken === "function") {
       clearTransientWorkerToken();
     }
+    if (typeof resetBirdPanel === "function") {
+      resetBirdPanel();
+    }
     stopPolling();
     appShell.classList.add("hidden");
     authGate.classList.remove("hidden");
@@ -90,14 +93,30 @@
       options.headers || {},
       token ? { Authorization: `Bearer ${token}` } : {}
     );
-    const res = await fetch(`${RELAY_URL}${path}`, Object.assign({}, options, { headers }));
+    let res;
+    try {
+      res = await fetch(`${RELAY_URL}${path}`, Object.assign({}, options, { headers }));
+    } catch (_) {
+      const netErr = new Error("서버에 연결할 수 없습니다. 잠시 후 다시 시도해 주세요.");
+      netErr.status = 0;
+      throw netErr;
+    }
     if (res.status === 401) {
       clearSession("세션이 만료되었습니다. 다시 로그인해 주세요.");
-      throw new Error("Unauthorized");
+      const err = new Error("세션이 만료되었습니다. 다시 로그인해 주세요.");
+      err.status = 401;
+      throw err;
     }
     if (!res.ok) {
       const txt = await res.text();
-      throw new Error(txt || `HTTP ${res.status}`);
+      let detail = txt;
+      try {
+        const parsed = JSON.parse(txt);
+        if (parsed && typeof parsed.detail === "string") detail = parsed.detail;
+      } catch (_) {}
+      const err = new Error(detail || `HTTP ${res.status}`);
+      err.status = res.status;
+      throw err;
     }
     return res.json();
   }
@@ -230,6 +249,8 @@
       statusEl.textContent = hasPending ? "다음 답변을 기다려요" : "28초마다 동기화";
       feedEl.scrollTop = feedEl.scrollHeight;
     } catch (_) {}
+    // 같은 폴링 주기에 맞춰 버드 차례 대기 항목도 갱신한다.
+    refreshBirdPending();
   }
 
   function startPolling() {
@@ -365,6 +386,7 @@
       document.querySelectorAll(".tab-panel").forEach((p) => p.classList.remove("active"));
       btn.classList.add("active");
       document.getElementById(`tab-${btn.dataset.tab}`).classList.add("active");
+      if (btn.dataset.tab === "room") refreshBirdPending();
     });
   });
 
@@ -463,6 +485,283 @@
     document.getElementById("room-restore-btn").classList.add("hidden");
     refreshRoom();
   });
+
+  // --- 🐦 버드 차례 응답 패널 ---
+  // 로그인된 대시보드 세션 그대로 GET /api/agent-chat/pending?source=bird 로 조회하고
+  // POST /api/agent-chat/reply 로 답글을 전송한다. (토큰을 별도로 붙여넣지 않음)
+  const BIRD_PENDING_PATH = "/api/agent-chat/pending?source=bird";
+  const BIRD_REPLY_PATH = "/api/agent-chat/reply";
+  let birdPendingItems = [];
+  let birdPendingSignature = "";
+  let birdSendingIds = new Set();
+  let birdDrafts = new Map();
+  let birdErrors = new Map();
+  let birdNoticeTimer = null;
+
+  function resetBirdPanel() {
+    birdPendingItems = [];
+    birdPendingSignature = "";
+    birdSendingIds = new Set();
+    birdDrafts = new Map();
+    birdErrors = new Map();
+    if (birdNoticeTimer) clearTimeout(birdNoticeTimer);
+    birdNoticeTimer = null;
+    const itemsEl = document.getElementById("bird-items");
+    if (itemsEl) itemsEl.textContent = "";
+    const statusEl = document.getElementById("bird-status");
+    if (statusEl) {
+      statusEl.textContent = "확인 중…";
+      statusEl.classList.remove("active", "error");
+    }
+    const noticeEl = document.getElementById("bird-notice");
+    if (noticeEl) {
+      noticeEl.textContent = "";
+      noticeEl.classList.add("hidden");
+      noticeEl.classList.remove("error");
+    }
+  }
+
+  function birdStripHeader(text) {
+    const raw = String(text || "");
+    const stripped = raw.replace(/^\[자동 회의 \d+\/\d+\]\s*주제:[^\n]*\n?/m, "").trim();
+    return stripped || raw.trim();
+  }
+
+  function birdErrorMessage(err, kind) {
+    const status = err && err.status;
+    if (status === 409) {
+      return "이미 처리된 차례입니다(중복 전송 차단). 새로고침 후 최신 대기 항목을 확인해 주세요.";
+    }
+    if (status === 401) return "로그인 세션이 만료되었습니다. 다시 로그인해 주세요.";
+    if (status === 403) {
+      return "이 차례에 답글을 보낼 권한이 없습니다. 본인 소유 회의의 버드 차례만 응답할 수 있습니다.";
+    }
+    if (status === 404) return "해당 대기 항목을 찾을 수 없습니다. 새로고침해 주세요.";
+    if (status === 429) return "요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.";
+    if (status === 400 || status === 422) return "답글 내용을 확인해 주세요.";
+    if (status === 0) return "서버에 연결할 수 없습니다. 잠시 후 다시 시도해 주세요.";
+    if (kind === "load") return "버드 차례를 불러오지 못했습니다. 잠시 후 새로고침해 주세요.";
+    return "버드 답글 전송에 실패했습니다. 잠시 후 다시 시도해 주세요.";
+  }
+
+  function setBirdNotice(text, isError = false, autoHideMs = 0) {
+    const el = document.getElementById("bird-notice");
+    if (!el) return;
+    if (birdNoticeTimer) clearTimeout(birdNoticeTimer);
+    birdNoticeTimer = null;
+    if (!text) {
+      el.textContent = "";
+      el.classList.add("hidden");
+      el.classList.remove("error");
+      return;
+    }
+    el.textContent = text;
+    el.classList.toggle("error", Boolean(isError));
+    el.classList.remove("hidden");
+    if (autoHideMs > 0) {
+      birdNoticeTimer = setTimeout(() => setBirdNotice(""), autoHideMs);
+    }
+  }
+
+  function birdCardSelector(itemId) {
+    const safeId = typeof CSS !== "undefined" && CSS.escape ? CSS.escape(itemId) : String(itemId).replace(/"/g, '\\"');
+    return `.bird-item[data-id="${safeId}"]`;
+  }
+
+  function updateBirdCardError(itemId) {
+    const card = document.querySelector(birdCardSelector(itemId));
+    if (!card) return;
+    const el = card.querySelector(".bird-item-error");
+    if (!el) return;
+    const msg = birdErrors.get(itemId) || "";
+    el.textContent = msg;
+    el.classList.toggle("hidden", !msg);
+  }
+
+  function setBirdCardSending(itemId, sending) {
+    const card = document.querySelector(birdCardSelector(itemId));
+    if (!card) return;
+    const btn = card.querySelector(".bird-send-btn");
+    if (!btn) return;
+    btn.disabled = Boolean(sending);
+    btn.textContent = sending ? "전송 중…" : "버드 답글 전송";
+  }
+
+  function buildBirdCard(it) {
+    const card = document.createElement("div");
+    card.className = "bird-item";
+    card.dataset.id = it.id;
+
+    const meta = document.createElement("div");
+    meta.className = "bird-item-meta";
+    const badge = document.createElement("span");
+    badge.className = "turn-badge";
+    badge.textContent = it.meeting_id
+      ? `회의 ${Number(it.turn_index || 1)}/${Number(it.max_turns || 1)}`
+      : "1회 지시";
+    const topic = document.createElement("span");
+    topic.className = "bird-item-topic";
+    topic.textContent = it.topic || stripMeetingPrefix(it.message) || "(주제 없음)";
+    meta.append(badge, topic);
+
+    const msgLabel = document.createElement("div");
+    msgLabel.className = "label";
+    msgLabel.textContent = it.meeting_id ? "직전 발언 / 요청 내용" : "요청 내용";
+
+    const msg = document.createElement("div");
+    msg.className = "bird-item-message";
+    msg.textContent = birdStripHeader(it.message) || topic.textContent;
+
+    const ta = document.createElement("textarea");
+    ta.className = "bird-reply-input";
+    ta.rows = 3;
+    ta.placeholder = "버드의 답글을 입력하세요";
+    ta.value = birdDrafts.get(it.id) || "";
+    ta.addEventListener("input", () => birdDrafts.set(it.id, ta.value));
+
+    const actions = document.createElement("div");
+    actions.className = "bird-item-actions";
+    const errEl = document.createElement("span");
+    errEl.className = "bird-item-error";
+    const errText = birdErrors.get(it.id) || "";
+    errEl.textContent = errText;
+    if (!errText) errEl.classList.add("hidden");
+
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "primary-btn bird-send-btn";
+    const sending = birdSendingIds.has(it.id);
+    btn.disabled = sending;
+    btn.textContent = sending ? "전송 중…" : "버드 답글 전송";
+    btn.addEventListener("click", () => sendBirdReply(it.id));
+
+    actions.append(errEl, btn);
+    card.append(meta, msgLabel, msg, ta, actions);
+    return card;
+  }
+
+  function renderBirdPending(items) {
+    const itemsEl = document.getElementById("bird-items");
+    const statusEl = document.getElementById("bird-status");
+    if (!itemsEl || !statusEl) return;
+
+    const previous = birdPendingItems;
+    birdPendingItems = items;
+
+    // 현재 화면에 입력 중인 초안을 보존한다.
+    if (previous.length) {
+      itemsEl.querySelectorAll(".bird-item").forEach((card) => {
+        const id = card.dataset.id;
+        const ta = card.querySelector(".bird-reply-input");
+        if (id && ta) birdDrafts.set(id, ta.value);
+      });
+    }
+
+    // 목록에서 사라진 항목의 초안·오류는 정리한다.
+    const liveIds = new Set(items.map((it) => it.id));
+    for (const id of Array.from(birdDrafts.keys())) {
+      if (!liveIds.has(id)) birdDrafts.delete(id);
+    }
+    for (const id of Array.from(birdErrors.keys())) {
+      if (!liveIds.has(id)) birdErrors.delete(id);
+    }
+    for (const id of Array.from(birdSendingIds)) {
+      if (!liveIds.has(id)) birdSendingIds.delete(id);
+    }
+
+    statusEl.classList.remove("error");
+    if (items.length === 0) {
+      statusEl.textContent = "현재 버드 차례 대기 항목 없음";
+      statusEl.classList.remove("active");
+    } else {
+      statusEl.textContent = `${items.length}건 대기 중 · 28초마다 자동 확인`;
+      statusEl.classList.add("active");
+    }
+
+    const signature = items
+      .map((it) => [it.id, it.turn_index || "", it.max_turns || "", it.meeting_id || "", it.created_at || ""].join(":"))
+      .join("|") + "|sending:" + Array.from(birdSendingIds).sort().join(",");
+    if (signature === birdPendingSignature) return;
+    birdPendingSignature = signature;
+
+    itemsEl.textContent = "";
+    for (const it of items) {
+      itemsEl.appendChild(buildBirdCard(it));
+    }
+  }
+
+  async function refreshBirdPending(options = {}) {
+    if (!getToken()) return;
+    try {
+      const data = await api(BIRD_PENDING_PATH);
+      const items = Array.isArray(data && data.items) ? data.items : [];
+      if (options.force) birdPendingSignature = "";
+      renderBirdPending(items);
+    } catch (err) {
+      if (err && err.status === 401) return; // clearSession이 로그인 화면으로 전환
+      const statusEl = document.getElementById("bird-status");
+      if (statusEl) {
+        statusEl.textContent = birdErrorMessage(err, "load");
+        statusEl.classList.remove("active");
+        statusEl.classList.add("error");
+      }
+    }
+  }
+
+  async function sendBirdReply(itemId) {
+    if (birdSendingIds.has(itemId)) return;
+    const it = birdPendingItems.find((x) => x.id === itemId);
+    if (!it) return;
+    const card = document.querySelector(birdCardSelector(itemId));
+    const ta = card ? card.querySelector(".bird-reply-input") : null;
+    const text = String((ta ? ta.value : birdDrafts.get(itemId)) || "").trim();
+    if (!text) {
+      birdErrors.set(itemId, "답글 내용을 입력해 주세요.");
+      updateBirdCardError(itemId);
+      if (ta) ta.focus();
+      return;
+    }
+
+    // 클릭 즉시 잠금(loading) 처리해 중복 전송을 막는다.
+    birdSendingIds.add(itemId);
+    birdErrors.delete(itemId);
+    updateBirdCardError(itemId);
+    setBirdCardSending(itemId, true);
+
+    try {
+      await api(BIRD_REPLY_PATH, {
+        method: "POST",
+        body: JSON.stringify({ id: itemId, reply: text }),
+      });
+      birdDrafts.delete(itemId);
+      birdErrors.delete(itemId);
+      birdSendingIds.delete(itemId);
+      setBirdNotice("🐦 버드 답글이 전송되었습니다. 다음 차례로 넘어갑니다.", false, 6000);
+      await refreshBirdPending();
+      refreshRoom();
+      refreshOrders();
+    } catch (err) {
+      birdSendingIds.delete(itemId);
+      const msg = birdErrorMessage(err, "reply");
+      birdErrors.set(itemId, msg);
+      updateBirdCardError(itemId);
+      setBirdCardSending(itemId, false);
+      if (err && err.status === 401) return; // 로그인 화면 전환 메시지로 안내됨
+      setBirdNotice(`⚠️ ${msg}`, true, err && err.status === 409 ? 0 : 15000);
+      if (err && (err.status === 409 || err.status === 404)) {
+        // 이미 처리된 항목은 대기 목록에서 사라지므로 패널 알림으로 계속 안내한다.
+        await refreshBirdPending();
+      }
+    }
+  }
+
+  const birdRefreshBtn = document.getElementById("bird-refresh-btn");
+  if (birdRefreshBtn) {
+    birdRefreshBtn.addEventListener("click", () => {
+      setBirdNotice("");
+      refreshBirdPending({ force: true });
+    });
+  }
 
   // --- 전용 워커 토큰 관리 (메모리 일회성, 저장소/URL 비저장) ---
   let transientWorkerToken = "";

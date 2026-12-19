@@ -75,6 +75,19 @@
 
         <div id="chat-feed" class="chat-feed"></div>
 
+        <!-- 🐦 버드 차례 응답 -->
+        <section id="bird-panel" class="bird-panel" aria-label="버드 차례 응답">
+          <div class="bird-panel-head">
+            <div class="bird-panel-title">
+              <strong>🐦 버드 차례 응답</strong>
+              <span id="bird-status" class="bird-status">확인 중…</span>
+            </div>
+            <button id="bird-refresh-btn" type="button" class="text-btn">새로고침</button>
+          </div>
+          <p id="bird-notice" class="bird-notice hidden"></p>
+          <div id="bird-items" class="bird-items"></div>
+        </section>
+
         <div class="room-composer-wrap">
           <div class="mode-row">
             <div class="pill-group" id="mode-toggle">
