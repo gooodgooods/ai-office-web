@@ -13,6 +13,8 @@
   --chatgpt-accent: #075985;
   --gemini-bg: #e8e4ff;
   --gemini-accent: #3730a3;
+  --bird-bg: #ccfbf1;
+  --bird-accent: #0f766e;
   --primary: #111827;
 }
 
@@ -220,6 +222,7 @@ body {
 .order-item.order-muse { border-left-color: var(--muse-accent); }
 .order-item.order-chatgpt { border-left-color: var(--chatgpt-accent); }
 .order-item.order-gemini { border-left-color: var(--gemini-accent); }
+.order-item.order-bird { border-left-color: var(--bird-accent); }
 .order-meta { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); margin-bottom: 6px; }
 .order-q { font-size: 14px; font-weight: 600; margin-bottom: 8px; white-space: pre-wrap; word-break: break-word; }
 .order-a { font-size: 13px; background: #f8fafc; padding: 10px; border-radius: 8px; white-space: pre-wrap; word-break: break-word; line-height: 1.5; }
@@ -252,6 +255,7 @@ body {
 .avatar.muse { background: var(--muse-bg); color: var(--muse-accent); }
 .avatar.chatgpt { background: var(--chatgpt-bg); color: var(--chatgpt-accent); }
 .avatar.gemini { background: var(--gemini-bg); color: var(--gemini-accent); }
+.avatar.bird { background: var(--bird-bg); color: var(--bird-accent); }
 
 .bubble {
   padding: 10px 12px;
@@ -266,6 +270,7 @@ body {
 .bubble.muse { background: var(--muse-bg); color: #3b0764; border-bottom-left-radius: 4px; }
 .bubble.chatgpt { background: var(--chatgpt-bg); color: #0c4a6e; border-bottom-left-radius: 4px; }
 .bubble.gemini { background: var(--gemini-bg); color: #312e81; border-bottom-left-radius: 4px; }
+.bubble.bird { background: var(--bird-bg); color: #134e4a; border-bottom-left-radius: 4px; }
 .bubble.error { background: #fef2f2; color: #991b1b; }
 
 .turn-badge {

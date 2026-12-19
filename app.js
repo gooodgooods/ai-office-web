@@ -9,16 +9,17 @@
   const ROUNDS_KEY = "ai_office_meeting_rounds";
   const PARTICIPANTS_KEY = "ai_office_meeting_participants";
 
-  // 라운드로빈 순서: Gemini → 피클 AI → 메타 뮤즈 → ChatGPT
-  const PARTICIPANT_ORDER = ["gemini", "pickle", "agent-room", "chatgpt"];
+  // 라운드로빈 순서: Gemini → 피클 AI(오이지) → 메타 뮤즈(무좀이) → ChatGPT → 버드
+  const PARTICIPANT_ORDER = ["gemini", "pickle", "agent-room", "chatgpt", "bird"];
   const DEFAULT_PARTICIPANTS = ["gemini", "pickle", "agent-room"];
-  const MAX_MEETING_TURNS = 12;
+  const MAX_MEETING_TURNS = 15;
 
   const SPEAKERS = {
     pickle: { label: "오이지", emoji: "🥒", theme: "pickle" },
     "agent-room": { label: "무좀이", emoji: "✨", theme: "muse" },
     chatgpt: { label: "ChatGPT", emoji: "🤖", theme: "chatgpt" },
     gemini: { label: "제미나이", emoji: "💎", theme: "gemini" },
+    bird: { label: "버드", emoji: "🐦", theme: "bird" },
   };
 
   let orderTarget = "pickle";
@@ -254,6 +255,9 @@
     } else if (orderTarget === "gemini") {
       note.textContent = "Gemini 자동 응답은 서버에 GEMINI_API_KEY가 설정된 경우에만 동작합니다. 미설정이면 대기 상태로 남습니다.";
       note.classList.remove("hidden");
+    } else if (orderTarget === "bird") {
+      note.textContent = "버드는 외부 버드 앱이 릴레이 서버를 폴링해 답글을 올리는 방식입니다. 버드 앱 연결 전에는 대기 상태로 남습니다.";
+      note.classList.remove("hidden");
     } else {
       note.classList.add("hidden");
     }
@@ -472,6 +476,7 @@
   const workerCopyBtn = document.getElementById("worker-copy-btn");
   const workerHideBtn = document.getElementById("worker-hide-btn");
   const workerTtlSelect = document.getElementById("worker-ttl-select");
+  const workerSourceSelect = document.getElementById("worker-source-select");
   const workerStatusMsg = document.getElementById("worker-status-msg");
   const workerRevokeJtiInput = document.getElementById("worker-revoke-jti-input");
   const workerRevokeManualBtn = document.getElementById("worker-revoke-manual-btn");
@@ -498,21 +503,24 @@
         return;
       }
       const ttlSeconds = Number(workerTtlSelect ? workerTtlSelect.value : 3600) || 3600;
+      const source = workerSourceSelect ? workerSourceSelect.value : "chatgpt";
+      const sourceLabel = speakerInfo(source).label;
       const hours = Math.round(ttlSeconds / 3600);
       const confirmed = window.confirm(
-        `본인 회의의 chatgpt 차례에만 유효한 ${hours}시간 만료 전용 토큰을 발급할까요?\n(마스터키는 사용되지 않으며, 언제든 즉시 폐기할 수 있습니다.)`
+        `본인 회의의 ${sourceLabel} 차례에만 유효한 ${hours}시간 만료 전용 토큰을 발급할까요?\n(마스터키는 사용되지 않으며, 언제든 즉시 폐기할 수 있습니다.)`
       );
       if (!confirmed) return;
 
       try {
         const res = await api("/api/worker-tokens", {
           method: "POST",
-          body: JSON.stringify({ ttl_seconds: ttlSeconds }),
+          body: JSON.stringify({ ttl_seconds: ttlSeconds, source }),
         });
         transientWorkerToken = String(res.token || "");
         transientWorkerJti = String((res.meta && res.meta.jti) || "");
         workerTokenDisplay.value = transientWorkerToken;
-        workerMetaText.textContent = `토큰 ID: ${transientWorkerJti} · 범위: 본인 회의 chatgpt 전용 · 만료: ${hours}시간`;
+        const scopeLabel = (res.meta && res.meta.source) || source;
+        workerMetaText.textContent = `토큰 ID: ${transientWorkerJti} · 범위: 본인 회의 ${speakerInfo(scopeLabel).label}(${scopeLabel}) 전용 · 만료: ${hours}시간`;
         workerTokenBox.classList.remove("hidden");
         workerRevokeBtn.classList.remove("hidden");
         if (workerRevokeJtiInput) workerRevokeJtiInput.value = transientWorkerJti;
