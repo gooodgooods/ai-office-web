@@ -25,7 +25,7 @@
 
   // /api/participants 응답이 오기 전에도 화면이 깨지지 않도록 하는 기본 참여자 상태
   const DEFAULT_PARTICIPANTS_STATUS = [
-    { id: "gemini", source: "gemini", label: "제미나이", emoji: "💎", mention: "@제미나이", status: "ready", note: "서버에서 즉시 응답" },
+    { id: "gemini", source: "gemini", label: "제미나이", emoji: "💎", mention: "@제미나이", status: "ready", note: "서버에서 즉시 응답 · 실시간 웹조회" },
     { id: "pickle", source: "pickle", label: "오이지", emoji: "🥒", mention: "@오이지", status: "polling", note: "5분 주기 확인" },
     { id: "agent-room", source: "agent-room", label: "무좀이", emoji: "✨", mention: "@무좀이", status: "polling", note: "외부 앱 폴링" },
     { id: "chatgpt", source: "chatgpt", label: "GPT", emoji: "🤖", mention: "@gpt", status: "unconfigured", note: "미연결 (API 키 필요)" },
@@ -224,7 +224,7 @@
     if (gemini && gemini.status === "unconfigured") {
       sub.textContent = "오이지(가) 대신 받아 드립니다 · 제미나이 미연결";
     } else {
-      sub.textContent = "제미나이(가) 대신 골라 드립니다";
+      sub.textContent = "제미나이(가) 실시간 웹조회로 골라 드립니다";
     }
   }
 
@@ -441,7 +441,7 @@
       note.textContent = "ChatGPT 자동 응답은 서버에 OPENAI_API_KEY와 ENABLE_PAID_OPENAI_AUTO_REPLY=true가 설정된 경우에만 동작합니다. 미설정이면 대기 상태로 남습니다.";
       note.classList.remove("hidden");
     } else if (orderTarget === "gemini") {
-      note.textContent = "Gemini 자동 응답은 서버에 GEMINI_API_KEY가 설정된 경우에만 동작합니다. 미설정이면 대기 상태로 남습니다.";
+      note.textContent = "Gemini 자동 응답은 서버에 GEMINI_API_KEY가 설정된 경우에만 동작합니다. 실시간 웹조회(Google Search)로 최신 정보를 확인하고 답변 아래 [참고 출처]를 붙입니다. 미설정이면 대기 상태로 남습니다.";
       note.classList.remove("hidden");
     } else if (orderTarget === "claude") {
       note.textContent = "Claude 자동 응답은 서버에 ANTHROPIC_API_KEY가 설정된 경우에만 동작합니다. 미설정이면 대기 상태로 남습니다.";
