@@ -9,8 +9,8 @@
   const ROUNDS_KEY = "ai_office_meeting_rounds";
   const PARTICIPANTS_KEY = "ai_office_meeting_participants";
 
-  // 라운드로빈 순서: Gemini → 피클 AI(오이지) → 메타 뮤즈(무좀이) → ChatGPT → 버드
-  const PARTICIPANT_ORDER = ["gemini", "pickle", "agent-room", "chatgpt", "bird"];
+  // 라운드로빈 순서: Gemini → 피클 AI(오이지) → 메타 뮤즈(무좀이) → ChatGPT(GPT) → Claude → 버드
+  const PARTICIPANT_ORDER = ["gemini", "pickle", "agent-room", "chatgpt", "claude", "bird"];
   const DEFAULT_PARTICIPANTS = ["gemini", "pickle", "agent-room"];
   const MAX_MEETING_TURNS = 15;
 
@@ -19,8 +19,29 @@
     "agent-room": { label: "무좀이", emoji: "✨", theme: "muse" },
     chatgpt: { label: "ChatGPT", emoji: "🤖", theme: "chatgpt" },
     gemini: { label: "제미나이", emoji: "💎", theme: "gemini" },
+    claude: { label: "Claude", emoji: "🧠", theme: "claude" },
     bird: { label: "버드", emoji: "🐦", theme: "bird" },
   };
+
+  // /api/participants 응답이 오기 전에도 화면이 깨지지 않도록 하는 기본 참여자 상태
+  const DEFAULT_PARTICIPANTS_STATUS = [
+    { id: "gemini", source: "gemini", label: "제미나이", emoji: "💎", mention: "@제미나이", status: "ready", note: "서버에서 즉시 응답" },
+    { id: "pickle", source: "pickle", label: "오이지", emoji: "🥒", mention: "@오이지", status: "polling", note: "5분 주기 확인" },
+    { id: "agent-room", source: "agent-room", label: "무좀이", emoji: "✨", mention: "@무좀이", status: "polling", note: "외부 앱 폴링" },
+    { id: "chatgpt", source: "chatgpt", label: "GPT", emoji: "🤖", mention: "@gpt", status: "unconfigured", note: "미연결 (API 키 필요)" },
+    { id: "claude", source: "claude", label: "Claude", emoji: "🧠", mention: "@claude", status: "unconfigured", note: "미연결 (API 키 필요)" },
+  ];
+  const DEFAULT_MENTION_OPTIONS = [
+    ...DEFAULT_PARTICIPANTS_STATUS.map((p) => ({
+      mention: p.mention,
+      source: p.source,
+      label: p.label,
+      emoji: p.emoji,
+      status: p.status,
+      note: p.note,
+    })),
+    { mention: "@전체", source: "all", label: "전체", emoji: "👥", status: "ready", note: "연결된 AI 전원에게 질문 (자동 회의)" },
+  ];
 
   let orderTarget = "pickle";
   let roomMode = sessionStorage.getItem(MODE_KEY) || "single";
@@ -29,11 +50,23 @@
   let hiddenBeforeTs = null;
   let ordersTimer = null;
   let roomTimer = null;
+  let participantsTimer = null;
+
+  let participantsStatus = [...DEFAULT_PARTICIPANTS_STATUS];
+  let mentionOptions = [...DEFAULT_MENTION_OPTIONS];
+  const participantsById = {};
 
   const authGate = document.getElementById("auth-gate");
   const appShell = document.getElementById("app-shell");
   const authError = document.getElementById("auth-error");
   const userEmailEl = document.getElementById("user-email");
+
+  function el(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
 
   function loadParticipants() {
     try {
@@ -125,6 +158,99 @@
     return String(text || "").replace(/^\[자동 회의 \d+\/\d+\]\s*주제:\s*/m, "").trim();
   }
 
+  function formatTime(iso) {
+    if (!iso) return "";
+    const d = new Date(iso);
+    if (isNaN(d.getTime())) return "";
+    try {
+      return d.toLocaleTimeString("ko-KR", { hour: "numeric", minute: "2-digit" });
+    } catch (_) {
+      return "";
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // 참여 AI 상태 바 · 멘션 자동완성 데이터
+  // ---------------------------------------------------------------------------
+
+  function statusIcon(status) {
+    if (status === "ready") return "🟢";
+    if (status === "polling") return "🟡";
+    return "⚪";
+  }
+
+  function participantById(source) {
+    return participantsById[source] || null;
+  }
+
+  function participantNote(source) {
+    const info = participantById(source);
+    return info ? info.note || "" : "";
+  }
+
+  function renderParticipantsBar() {
+    const bar = document.getElementById("participants-bar");
+    if (!bar) return;
+    bar.textContent = "";
+    for (const p of participantsStatus) {
+      const chip = el("div", `participant-chip status-${p.status}`);
+      chip.title = `${p.label} · ${p.note || p.status}`;
+
+      const avatar = el("span", "p-avatar");
+      avatar.textContent = p.emoji || "🤖";
+      avatar.appendChild(el("span", "p-dot"));
+      chip.appendChild(avatar);
+
+      const info = el("div", "p-info");
+      const name = el("span", "p-name");
+      name.appendChild(document.createTextNode(p.label));
+      name.appendChild(el("span", "p-status-icon", statusIcon(p.status)));
+      info.appendChild(name);
+      info.appendChild(el("span", "p-note", p.note || ""));
+      chip.appendChild(info);
+      bar.appendChild(chip);
+    }
+    syncGuideSub();
+  }
+
+  function syncGuideSub() {
+    const sub = document.getElementById("guide-sub");
+    if (!sub) return;
+    const gemini = participantById("gemini");
+    if (roomMode === "meeting") {
+      sub.textContent = "참석 AI가 순서대로 토론합니다";
+      return;
+    }
+    if (gemini && gemini.status === "unconfigured") {
+      sub.textContent = "오이지(가) 대신 받아 드립니다 · 제미나이 미연결";
+    } else {
+      sub.textContent = "제미나이(가) 대신 골라 드립니다";
+    }
+  }
+
+  async function refreshParticipants() {
+    if (!getToken()) return;
+    try {
+      const data = await api("/api/participants");
+      const list = Array.isArray(data && data.participants) ? data.participants : [];
+      if (list.length) {
+        participantsStatus = list;
+        for (const key of Object.keys(participantsById)) delete participantsById[key];
+        for (const p of list) participantsById[p.source || p.id] = p;
+        if (Array.isArray(data.mentions) && data.mentions.length) {
+          mentionOptions = data.mentions;
+        }
+        renderParticipantsBar();
+      }
+    } catch (_) {
+      // 상태 조회 실패 시 기본 상태를 유지한다.
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // 탭 1: 비서실 지시
+  // ---------------------------------------------------------------------------
+
   async function refreshOrders() {
     if (!getToken()) return;
     try {
@@ -137,24 +263,18 @@
         .sort((a, b) => (b.created_at || "").localeCompare(a.created_at || ""));
 
       const listEl = document.getElementById("orders-list");
-      listEl.innerHTML = "";
+      listEl.textContent = "";
 
       for (const it of combined) {
         const info = speakerInfo(it.source);
-        const card = document.createElement("div");
-        card.className = `order-item order-${info.theme}`;
-        const meta = document.createElement("div");
-        meta.className = "order-meta";
+        const card = el("div", `order-item order-${info.theme}`);
+        const meta = el("div", "order-meta");
         meta.textContent = `${info.emoji} ${info.label} · ${it.status === "done" ? "완료" : "대기 중"}`;
-        const q = document.createElement("div");
-        q.className = "order-q";
-        q.textContent = it.message;
+        const q = el("div", "order-q", it.message);
         card.append(meta, q);
 
         if (it.status === "done") {
-          const a = document.createElement("div");
-          a.className = `order-a ${it.auto_error ? "error" : ""}`;
-          a.textContent = it.reply || "";
+          const a = el("div", `order-a${it.auto_error ? " error" : ""}`, it.reply || "");
           card.appendChild(a);
           if (!it.acked) {
             api("/api/muse-chat/ack", {
@@ -163,14 +283,92 @@
             }).catch(() => {});
           }
         } else {
-          const p = document.createElement("div");
-          p.className = "order-pending";
-          p.textContent = "답변을 기다리는 중이에요…";
-          card.appendChild(p);
+          card.appendChild(el("div", "order-pending", "답변을 기다리는 중이에요…"));
         }
         listEl.appendChild(card);
       }
     } catch (_) {}
+  }
+
+  // ---------------------------------------------------------------------------
+  // 탭 2: 에이전트 채팅방 타임라인
+  // ---------------------------------------------------------------------------
+
+  function buildAvatar(info, source) {
+    const wrap = el("div", "avatar-wrap");
+    const av = el("span", `avatar ${info.theme}`, info.emoji);
+    wrap.appendChild(av);
+    const p = participantById(source);
+    const status = p ? p.status : (source === "pickle" || source === "agent-room" ? "polling" : "ready");
+    wrap.appendChild(el("span", `avatar-dot ${status}`));
+    return wrap;
+  }
+
+  function appendUserBubble(feedEl, it, isMeeting) {
+    const row = el("div", "msg-row me");
+    const bubble = el("div", "bubble me");
+    const text = isMeeting ? stripMeetingPrefix(it.message) : it.message || "";
+
+    // @멘션 토큰은 강조 표시하되 textContent 기반으로 안전하게 조립한다.
+    const parts = String(text).split(/(@[가-힣A-Za-z0-9_-]+)/g);
+    for (const part of parts) {
+      if (!part) continue;
+      if (part.startsWith("@")) {
+        bubble.appendChild(el("span", "mention-tag", part));
+      } else {
+        bubble.appendChild(document.createTextNode(part));
+      }
+    }
+    row.appendChild(bubble);
+    const time = formatTime(it.created_at);
+    if (time) row.appendChild(el("div", "me-meta", time));
+    feedEl.appendChild(row);
+  }
+
+  function appendAiReply(feedEl, it, info, { isMeeting, turn, maxTurns }) {
+    const row = el("div", "msg-row ai");
+    row.appendChild(buildAvatar(info, it.source));
+
+    const col = el("div", "msg-col");
+    const head = el("div", "msg-head");
+    head.appendChild(el("span", "msg-name", it.source === "chatgpt" ? "GPT" : info.label));
+    head.appendChild(el("span", "ai-badge", "AI"));
+    if (isMeeting) {
+      head.appendChild(el("span", "turn-badge", `회의 ${turn}/${maxTurns}`));
+    }
+    const time = formatTime(it.replied_at || it.created_at);
+    if (time) head.appendChild(el("span", "msg-time", time));
+    col.appendChild(head);
+
+    const bubble = el("div", `bubble ${info.theme}${it.auto_error ? " error" : ""}`);
+    bubble.appendChild(el("div", "bubble-text", it.reply || ""));
+    col.appendChild(bubble);
+
+    row.appendChild(col);
+    feedEl.appendChild(row);
+  }
+
+  function appendPendingBubble(feedEl, it, info, { isMeeting, turn, maxTurns }) {
+    const row = el("div", "msg-row ai");
+    row.appendChild(buildAvatar(info, it.source));
+
+    const col = el("div", "msg-col");
+    const head = el("div", "msg-head");
+    head.appendChild(el("span", "msg-name", it.source === "chatgpt" ? "GPT" : info.label));
+    head.appendChild(el("span", "ai-badge", "AI"));
+    if (isMeeting) {
+      head.appendChild(el("span", "turn-badge", `회의 ${turn}/${maxTurns}`));
+    }
+    col.appendChild(head);
+
+    let waitingNote = "답변을 기다리는 중이에요…";
+    if (it.source === "pickle") waitingNote = "⏳ 오이지가 확인 중이에요… (5분 주기 확인)";
+    else if (it.source === "agent-room") waitingNote = "⏳ 무좀이 답변을 기다리는 중이에요…";
+    else if (it.source === "bird") waitingNote = "⏳ 버드 차례 대기 중이에요…";
+    col.appendChild(el("div", `bubble ${info.theme} pending`, waitingNote));
+
+    row.appendChild(col);
+    feedEl.appendChild(row);
   }
 
   async function refreshRoom() {
@@ -182,7 +380,8 @@
       );
       const feedEl = document.getElementById("chat-feed");
       const statusEl = document.getElementById("room-status");
-      feedEl.innerHTML = "";
+      const nearBottom = feedEl.scrollHeight - feedEl.scrollTop - feedEl.clientHeight < 140;
+      feedEl.textContent = "";
 
       let hasPending = false;
       for (const it of items) {
@@ -194,60 +393,24 @@
         const info = speakerInfo(it.source);
 
         if (!isMeeting || turn === 1) {
-          const meRow = document.createElement("div");
-          meRow.className = "msg-row me";
-          const bubble = document.createElement("div");
-          bubble.className = "bubble me";
           if (isMeeting) {
-            const badge = document.createElement("div");
-            badge.className = "turn-badge";
-            badge.textContent = `회의 ${turn}/${maxTurns}`;
-            bubble.appendChild(badge);
+            const topic = it.topic || stripMeetingPrefix(it.message);
+            feedEl.appendChild(el("div", "meeting-divider", `🤝 자동 회의 시작 · ${topic} · 총 ${maxTurns}턴`));
           }
-          const body = document.createElement("div");
-          body.textContent = isMeeting ? stripMeetingPrefix(it.message) : it.message;
-          bubble.appendChild(body);
-          meRow.appendChild(bubble);
-          feedEl.appendChild(meRow);
+          appendUserBubble(feedEl, it, isMeeting);
         } else {
-          const div = document.createElement("div");
-          div.className = "relay-divider";
-          div.textContent = `🤝 회의 ${turn}/${maxTurns} · ${info.emoji} ${info.label}에게 전달 중`;
-          feedEl.appendChild(div);
+          feedEl.appendChild(el("div", "relay-divider", `🤝 회의 ${turn}/${maxTurns} · ${info.emoji} ${info.label} 차례`));
         }
 
         if (it.status === "done" && it.reply) {
-          const aiRow = document.createElement("div");
-          aiRow.className = "msg-row ai";
-
-          const head = document.createElement("div");
-          head.className = "ai-head";
-          const av = document.createElement("span");
-          av.className = `avatar ${info.theme}`;
-          av.textContent = info.emoji;
-          const nm = document.createElement("span");
-          nm.textContent = info.label;
-          head.append(av, nm);
-
-          const bubble = document.createElement("div");
-          bubble.className = `bubble ${info.theme}${it.auto_error ? " error" : ""}`;
-          if (isMeeting) {
-            const badge = document.createElement("div");
-            badge.className = "turn-badge";
-            badge.textContent = `회의 ${turn}/${maxTurns}`;
-            bubble.appendChild(badge);
-          }
-          const txt = document.createElement("div");
-          txt.textContent = it.reply;
-          bubble.appendChild(txt);
-
-          aiRow.append(head, bubble);
-          feedEl.appendChild(aiRow);
+          appendAiReply(feedEl, it, info, { isMeeting, turn, maxTurns });
+        } else if (it.status === "pending") {
+          appendPendingBubble(feedEl, it, info, { isMeeting, turn, maxTurns });
         }
       }
 
-      statusEl.textContent = hasPending ? "다음 답변을 기다려요" : "28초마다 동기화";
-      feedEl.scrollTop = feedEl.scrollHeight;
+      statusEl.textContent = hasPending ? "⏳ 다음 답변을 기다려요" : "28초마다 동기화";
+      if (nearBottom) feedEl.scrollTop = feedEl.scrollHeight;
     } catch (_) {}
     // 같은 폴링 주기에 맞춰 버드 차례 대기 항목도 갱신한다.
     refreshBirdPending();
@@ -256,25 +419,32 @@
   function startPolling() {
     stopPolling();
     refreshOrders();
+    refreshParticipants();
     refreshRoom();
     ordersTimer = setInterval(refreshOrders, 25000);
     roomTimer = setInterval(refreshRoom, 28000);
+    participantsTimer = setInterval(refreshParticipants, 60000);
   }
 
   function stopPolling() {
     if (ordersTimer) clearInterval(ordersTimer);
     if (roomTimer) clearInterval(roomTimer);
+    if (participantsTimer) clearInterval(participantsTimer);
     ordersTimer = null;
     roomTimer = null;
+    participantsTimer = null;
   }
 
   function syncOrderNote() {
     const note = document.getElementById("order-note");
     if (orderTarget === "chatgpt") {
-      note.textContent = "ChatGPT 자동 응답은 서버에 OPENAI_API_KEY가 설정된 경우에만 동작합니다. 미설정이면 대기 상태로 남습니다.";
+      note.textContent = "ChatGPT 자동 응답은 서버에 OPENAI_API_KEY와 ENABLE_PAID_OPENAI_AUTO_REPLY=true가 설정된 경우에만 동작합니다. 미설정이면 대기 상태로 남습니다.";
       note.classList.remove("hidden");
     } else if (orderTarget === "gemini") {
       note.textContent = "Gemini 자동 응답은 서버에 GEMINI_API_KEY가 설정된 경우에만 동작합니다. 미설정이면 대기 상태로 남습니다.";
+      note.classList.remove("hidden");
+    } else if (orderTarget === "claude") {
+      note.textContent = "Claude 자동 응답은 서버에 ANTHROPIC_API_KEY가 설정된 경우에만 동작합니다. 미설정이면 대기 상태로 남습니다.";
       note.classList.remove("hidden");
     } else if (orderTarget === "bird") {
       note.textContent = "버드는 외부 버드 앱이 릴레이 서버를 폴링해 답글을 올리는 방식입니다. 버드 앱 연결 전에는 대기 상태로 남습니다.";
@@ -298,6 +468,7 @@
     const hint = document.getElementById("mode-hint");
     const input = document.getElementById("room-input");
     const sendBtn = document.getElementById("room-send-btn");
+    const guideTitle = document.getElementById("guide-title");
     const picked = selectedParticipants();
 
     participantsPills.querySelectorAll(".pill.toggle").forEach((b) => {
@@ -310,7 +481,9 @@
       roundsPills.classList.remove("hidden");
       participantsPills.classList.remove("hidden");
       roundsPills.querySelectorAll(".pill").forEach((b) => {
-        b.classList.toggle("active", Number(b.dataset.rounds) === meetingRounds);
+        const r = Number(b.dataset.rounds);
+        b.textContent = `${r}라운드 (${r * picked.length}턴)`;
+        b.classList.toggle("active", r === meetingRounds);
       });
 
       const turns = meetingTurnCount();
@@ -325,16 +498,19 @@
         hint.textContent = `${picked.length}자 회의 · ${order} 순서로 ${meetingRounds}라운드, 총 ${turns}턴 진행합니다.`;
         sendBtn.disabled = false;
       }
+      if (guideTitle) guideTitle.textContent = "자동 회의를 시작하세요";
       input.rows = 2;
       input.placeholder = "자동 회의 주제를 입력하세요";
     } else {
       roundsPills.classList.add("hidden");
       participantsPills.classList.add("hidden");
-      hint.textContent = "무좀이에게 1회 질문을 보냅니다.";
-      input.placeholder = "무좀이에게 보낼 질문을 입력하세요";
+      hint.textContent = "편하게 질문하세요. 제미나이가 1차로 답하고, @이름으로 특정 AI에게 직접 물을 수 있어요.";
+      if (guideTitle) guideTitle.textContent = "편하게 질문하세요";
+      input.placeholder = "슈퍼팀에 메시지 보내기, @를 입력해 멘션";
       sendBtn.disabled = false;
     }
-
+    closeMentionPopup();
+    syncGuideSub();
     syncOrderNote();
   }
 
@@ -342,6 +518,7 @@
     authGate.classList.add("hidden");
     appShell.classList.remove("hidden");
     userEmailEl.textContent = (user && user.email) || "";
+    renderParticipantsBar();
     syncModeUI();
     startPolling();
   }
@@ -374,11 +551,146 @@
       callback: window.handleGoogleCredential,
     });
     google.accounts.id.renderButton(document.getElementById("google-btn-wrap"), {
-      theme: "outline",
+      theme: "filled_black",
       size: "large",
       width: 280,
     });
   }
+
+  // ---------------------------------------------------------------------------
+  // 멘션 자동완성 (@ 입력 시 @제미나이·@오이지·@무좀이·@GPT·@Claude·@전체)
+  // ---------------------------------------------------------------------------
+
+  const roomInput = document.getElementById("room-input");
+  const mentionPopup = document.getElementById("mention-popup");
+  const MENTION_TRIGGER_RE = /(?:^|\s)@([^\s@]*)$/;
+  let mentionState = { open: false, items: [], index: 0, start: -1, end: -1 };
+
+  function mentionBlocked() {
+    return !roomInput || roomMode !== "single";
+  }
+
+  function closeMentionPopup() {
+    mentionState.open = false;
+    mentionState.items = [];
+    mentionState.index = 0;
+    if (mentionPopup) {
+      mentionPopup.classList.add("hidden");
+      mentionPopup.textContent = "";
+    }
+  }
+
+  function detectMentionTrigger() {
+    if (mentionBlocked()) return null;
+    const value = roomInput.value || "";
+    const caret = roomInput.selectionStart != null ? roomInput.selectionStart : value.length;
+    const before = value.slice(0, caret);
+    const m = before.match(MENTION_TRIGGER_RE);
+    if (!m) return null;
+    const query = m[1] || "";
+    const start = caret - query.length - 1; // '@' 위치
+    return { query, start, end: caret };
+  }
+
+  function renderMentionPopup() {
+    if (!mentionPopup) return;
+    mentionPopup.textContent = "";
+    mentionState.items.forEach((opt, idx) => {
+      const btn = el("button", `mention-item${idx === mentionState.index ? " active" : ""}`);
+      btn.type = "button";
+      btn.setAttribute("role", "option");
+      btn.setAttribute("aria-selected", idx === mentionState.index ? "true" : "false");
+      btn.appendChild(el("span", "mention-avatar", opt.emoji || "🤖"));
+
+      const info = el("span", "mention-info");
+      const name = el("span", "mention-name");
+      name.appendChild(document.createTextNode(opt.label || opt.source));
+      const small = el("small", "", opt.mention || "");
+      name.appendChild(small);
+      info.appendChild(name);
+      const note = opt.note || "";
+      info.appendChild(el("span", "mention-desc", note ? `${statusIcon(opt.status || "ready")} ${note}` : statusIcon(opt.status || "ready")));
+      btn.appendChild(info);
+
+      // mousedown으로 처리해 textarea blur 전에 선택되도록 한다.
+      btn.addEventListener("mousedown", (ev) => {
+        ev.preventDefault();
+        selectMention(idx);
+      });
+      mentionPopup.appendChild(btn);
+    });
+    mentionPopup.classList.remove("hidden");
+  }
+
+  function updateMentionPopup() {
+    const trigger = detectMentionTrigger();
+    if (!trigger) {
+      closeMentionPopup();
+      return;
+    }
+    const q = trigger.query.toLowerCase();
+    const matched = mentionOptions.filter((opt) => {
+      const label = String(opt.label || "").toLowerCase();
+      const mentionKey = String(opt.mention || "").replace(/^@/, "").toLowerCase();
+      const source = String(opt.source || "").toLowerCase();
+      return !q || label.startsWith(q) || mentionKey.startsWith(q) || source.startsWith(q);
+    });
+    if (!matched.length) {
+      closeMentionPopup();
+      return;
+    }
+    mentionState = { open: true, items: matched, index: 0, start: trigger.start, end: trigger.end };
+    renderMentionPopup();
+  }
+
+  function selectMention(idx) {
+    const opt = mentionState.items[idx];
+    if (!opt || !roomInput) return;
+    const value = roomInput.value;
+    const insert = `${opt.mention} `;
+    roomInput.value = value.slice(0, mentionState.start) + insert + value.slice(mentionState.end);
+    const pos = mentionState.start + insert.length;
+    closeMentionPopup();
+    roomInput.focus();
+    try {
+      roomInput.setSelectionRange(pos, pos);
+    } catch (_) {}
+  }
+
+  if (roomInput) {
+    roomInput.addEventListener("input", updateMentionPopup);
+    roomInput.addEventListener("click", () => {
+      if (mentionState.open) updateMentionPopup();
+    });
+    roomInput.addEventListener("keydown", (ev) => {
+      if (!mentionState.open || !mentionState.items.length) return;
+      if (ev.key === "ArrowDown") {
+        ev.preventDefault();
+        mentionState.index = (mentionState.index + 1) % mentionState.items.length;
+        renderMentionPopup();
+      } else if (ev.key === "ArrowUp") {
+        ev.preventDefault();
+        mentionState.index = (mentionState.index - 1 + mentionState.items.length) % mentionState.items.length;
+        renderMentionPopup();
+      } else if (ev.key === "Enter" || ev.key === "Tab") {
+        ev.preventDefault();
+        selectMention(mentionState.index);
+      } else if (ev.key === "Escape") {
+        ev.preventDefault();
+        closeMentionPopup();
+      }
+    });
+    roomInput.addEventListener("blur", () => {
+      // 클릭 선택(mousedown) 후 약간 늦게 닫는다.
+      setTimeout(() => {
+        if (mentionState.open) closeMentionPopup();
+      }, 120);
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // 이벤트 바인딩
+  // ---------------------------------------------------------------------------
 
   document.querySelectorAll(".tab-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -440,7 +752,13 @@
 
   document.getElementById("room-form").addEventListener("submit", async (e) => {
     e.preventDefault();
+    if (mentionState.open && mentionState.items.length) {
+      selectMention(mentionState.index);
+      return;
+    }
     const input = document.getElementById("room-input");
+    const sendBtn = document.getElementById("room-send-btn");
+    const statusEl = document.getElementById("room-status");
     const text = input.value.trim();
     if (!text) return;
 
@@ -452,23 +770,54 @@
         return;
       }
       input.value = "";
-      await api("/api/muse-chat/send", {
-        method: "POST",
-        body: JSON.stringify({
-          message: text,
-          source: picked[0],
-          meeting_turns: turns,
-          participants: picked,
-        }),
-      });
-    } else {
-      input.value = "";
-      await api("/api/muse-chat/send", {
-        method: "POST",
-        body: JSON.stringify({ message: text, source: "agent-room", meeting_turns: 1 }),
-      });
+      closeMentionPopup();
+      sendBtn.disabled = true;
+      statusEl.textContent = "회의를 시작하고 있어요…";
+      try {
+        await api("/api/muse-chat/send", {
+          method: "POST",
+          body: JSON.stringify({
+            message: text,
+            source: picked[0],
+            meeting_turns: turns,
+            participants: picked,
+          }),
+        });
+      } catch (err) {
+        statusEl.textContent = `전송 실패: ${err.message}`;
+      } finally {
+        sendBtn.disabled = false;
+      }
+      refreshRoom();
+      return;
     }
-    refreshRoom();
+
+    // 일반 질문 모드: 서버가 @멘션을 해석해 대상 AI를 고르고, 제미나이는 즉시 답한다.
+    input.value = "";
+    closeMentionPopup();
+    sendBtn.disabled = true;
+    statusEl.textContent = "응답을 작성하고 있어요…";
+    try {
+      const res = await api("/api/muse-chat/send", {
+        method: "POST",
+        body: JSON.stringify({ message: text, source: "web", meeting_turns: 1 }),
+      });
+      await refreshRoom();
+      if (res && res.waiting_for) {
+        const w = speakerInfo(res.waiting_for);
+        const note = participantNote(res.waiting_for);
+        statusEl.textContent = `⏳ ${w.label} 답변 대기 중${note ? ` · ${note}` : ""}`;
+      } else if (res && res.mode === "meeting") {
+        statusEl.textContent = "🤝 자동 회의를 시작했어요";
+      } else {
+        statusEl.textContent = "28초마다 동기화";
+      }
+    } catch (err) {
+      statusEl.textContent = `전송 실패: ${err.message}`;
+    } finally {
+      sendBtn.disabled = false;
+      input.focus();
+    }
   });
 
   document.getElementById("orders-refresh-btn").addEventListener("click", refreshOrders);
@@ -545,19 +894,19 @@
   }
 
   function setBirdNotice(text, isError = false, autoHideMs = 0) {
-    const el = document.getElementById("bird-notice");
-    if (!el) return;
+    const elNotice = document.getElementById("bird-notice");
+    if (!elNotice) return;
     if (birdNoticeTimer) clearTimeout(birdNoticeTimer);
     birdNoticeTimer = null;
     if (!text) {
-      el.textContent = "";
-      el.classList.add("hidden");
-      el.classList.remove("error");
+      elNotice.textContent = "";
+      elNotice.classList.add("hidden");
+      elNotice.classList.remove("error");
       return;
     }
-    el.textContent = text;
-    el.classList.toggle("error", Boolean(isError));
-    el.classList.remove("hidden");
+    elNotice.textContent = text;
+    elNotice.classList.toggle("error", Boolean(isError));
+    elNotice.classList.remove("hidden");
     if (autoHideMs > 0) {
       birdNoticeTimer = setTimeout(() => setBirdNotice(""), autoHideMs);
     }
@@ -571,11 +920,11 @@
   function updateBirdCardError(itemId) {
     const card = document.querySelector(birdCardSelector(itemId));
     if (!card) return;
-    const el = card.querySelector(".bird-item-error");
-    if (!el) return;
+    const elErr = card.querySelector(".bird-item-error");
+    if (!elErr) return;
     const msg = birdErrors.get(itemId) || "";
-    el.textContent = msg;
-    el.classList.toggle("hidden", !msg);
+    elErr.textContent = msg;
+    elErr.classList.toggle("hidden", !msg);
   }
 
   function setBirdCardSending(itemId, sending) {
@@ -784,7 +1133,7 @@
     if (!workerStatusMsg) return;
     workerStatusMsg.textContent = msg;
     workerStatusMsg.classList.remove("hidden");
-    workerStatusMsg.style.color = isError ? "#c62828" : "";
+    workerStatusMsg.style.color = isError ? "#fca5a5" : "";
   }
 
   function clearTransientWorkerToken() {
@@ -879,6 +1228,7 @@
 
   window.addEventListener("load", () => {
     initGoogleButton();
+    renderParticipantsBar();
     const savedToken = getToken();
     if (savedToken) {
       let user = {};

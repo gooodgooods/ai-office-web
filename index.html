@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>AI 비서실 · 제미나이 + 오이지 + 무좀이 + ChatGPT + 버드</title>
+  <title>AI 비서실 · 슈퍼팀 채팅방</title>
   <link rel="stylesheet" href="styles.css" />
   <script src="https://accounts.google.com/gsi/client" async defer></script>
   <script src="config.js"></script>
@@ -13,7 +13,7 @@
     <div class="auth-card">
       <div class="auth-badge">AI OFFICE</div>
       <h1>AI 비서실 로그인</h1>
-      <p>허용된 Google 계정으로 로그인하면 제미나이·오이지·무좀이·ChatGPT·버드 회의실에 입장할 수 있어요.</p>
+      <p>허용된 Google 계정으로 로그인하면 제미나이·오이지·무좀이·GPT·Claude가 함께하는 슈퍼팀 채팅방에 입장할 수 있어요.</p>
       <div id="google-btn-wrap" class="google-btn-wrap"></div>
       <p id="auth-error" class="auth-error hidden"></p>
     </div>
@@ -22,16 +22,20 @@
   <div id="app-shell" class="app-shell hidden">
     <header class="topbar">
       <div class="topbar-title">
-        <strong>AI 비서실</strong>
+        <span class="topbar-logo" aria-hidden="true">⚡</span>
+        <div class="topbar-text">
+          <strong>AI 비서실</strong>
+          <span class="topbar-sub">슈퍼팀 실시간 채팅방</span>
+        </div>
         <span id="user-email" class="user-email"></span>
       </div>
       <button id="logout-btn" class="ghost-btn" type="button">로그아웃</button>
     </header>
 
     <nav class="tabs" role="tablist">
-      <button class="tab-btn active" data-tab="orders" type="button">비서실 지시</button>
-      <button class="tab-btn" data-tab="room" type="button">에이전트 채팅방</button>
-      <button class="tab-btn" data-tab="worker" type="button">PC 연결(ChatGPT)</button>
+      <button class="tab-btn active" data-tab="orders" type="button">📋 비서실 지시</button>
+      <button class="tab-btn" data-tab="room" type="button">💬 에이전트 채팅방</button>
+      <button class="tab-btn" data-tab="worker" type="button">🔗 PC 연결(ChatGPT)</button>
     </nav>
 
     <main class="main-area">
@@ -45,6 +49,7 @@
               <button type="button" class="pill" data-target="agent-room">✨ 무좀이</button>
               <button type="button" class="pill" data-target="gemini">💎 제미나이</button>
               <button type="button" class="pill" data-target="chatgpt">🤖 ChatGPT</button>
+              <button type="button" class="pill" data-target="claude">🧠 Claude</button>
               <button type="button" class="pill" data-target="bird">🐦 버드</button>
             </div>
           </div>
@@ -65,6 +70,8 @@
 
       <!-- Tab 2: 에이전트 채팅방 -->
       <section id="tab-room" class="tab-panel">
+        <div id="participants-bar" class="participants-bar" aria-label="참여 AI 상태"></div>
+
         <div class="room-toolbar">
           <span id="room-status" class="room-status">28초마다 동기화</span>
           <div class="room-actions">
@@ -89,9 +96,20 @@
         </section>
 
         <div class="room-composer-wrap">
+          <div class="guide-row">
+            <div class="guide-card guide-main">
+              <strong id="guide-title">편하게 질문하세요</strong>
+              <span id="guide-sub">제미나이(가) 대신 골라 드립니다</span>
+            </div>
+            <div class="guide-card guide-mention">
+              <strong>@이름</strong>
+              <span>한 명에게 직접 질문</span>
+            </div>
+          </div>
+
           <div class="mode-row">
             <div class="pill-group" id="mode-toggle">
-              <button type="button" class="pill active" data-mode="single">💬 1회 질문</button>
+              <button type="button" class="pill active" data-mode="single">💬 일반 질문</button>
               <button type="button" class="pill" data-mode="meeting">🤝 자동 회의</button>
             </div>
             <div class="pill-group hidden" id="rounds-pills">
@@ -107,13 +125,15 @@
             <button type="button" class="pill toggle active" data-participant="pickle" aria-pressed="true">🥒 오이지</button>
             <button type="button" class="pill toggle active" data-participant="agent-room" aria-pressed="true">✨ 무좀이</button>
             <button type="button" class="pill toggle" data-participant="chatgpt" aria-pressed="false">🤖 ChatGPT</button>
+            <button type="button" class="pill toggle" data-participant="claude" aria-pressed="false">🧠 Claude</button>
             <button type="button" class="pill toggle" data-participant="bird" aria-pressed="false">🐦 버드</button>
           </div>
 
-          <p id="mode-hint" class="mode-hint">무좀이에게 1회 질문을 보냅니다.</p>
-          <form id="room-form" class="composer">
-            <textarea id="room-input" rows="2" placeholder="무좀이에게 보낼 질문을 입력하세요"></textarea>
-            <button id="room-send-btn" type="submit" class="primary-btn">전송</button>
+          <p id="mode-hint" class="mode-hint">편하게 질문하세요. 제미나이가 1차로 답하고, @이름으로 특정 AI에게 직접 물을 수 있어요.</p>
+          <form id="room-form" class="composer room-composer">
+            <div id="mention-popup" class="mention-popup hidden" role="listbox" aria-label="멘션 자동완성"></div>
+            <textarea id="room-input" rows="2" placeholder="슈퍼팀에 메시지 보내기, @를 입력해 멘션"></textarea>
+            <button id="room-send-btn" type="submit" class="primary-btn send-btn">전송</button>
           </form>
         </div>
       </section>
