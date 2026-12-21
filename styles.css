@@ -280,23 +280,21 @@ body {
 /* === 에이전트 채팅방: 참여자 상태 바 === */
 .participants-bar {
   display: flex;
-  gap: 8px;
-  overflow-x: auto;
+  flex-wrap: wrap;
+  gap: 6px;
   padding: 2px 2px 4px;
-  scrollbar-width: thin;
 }
-.participants-bar::-webkit-scrollbar { height: 4px; }
-.participants-bar::-webkit-scrollbar-thumb { background: var(--border); border-radius: 999px; }
 
 .participant-chip {
   display: flex;
   align-items: center;
-  gap: 8px;
-  flex: 0 0 auto;
+  gap: 7px;
+  flex: 1 1 auto;
+  max-width: 100%;
   border: 1px solid var(--border-soft);
   background: var(--surface-2);
   border-radius: 14px;
-  padding: 7px 11px 7px 8px;
+  padding: 6px 9px 6px 7px;
   min-width: 0;
 }
 .participant-chip.status-ready { border-color: rgba(61, 220, 132, 0.35); }
@@ -332,7 +330,7 @@ body {
 .p-info { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
 .p-name { font-size: 12px; font-weight: 700; white-space: nowrap; display: inline-flex; align-items: center; gap: 4px; }
 .p-status-icon { font-size: 9px; line-height: 1; }
-.p-note { font-size: 10px; color: var(--muted); white-space: nowrap; }
+.p-note { font-size: 9.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 140px; }
 
 /* === 채팅 피드 === */
 .chat-feed {
@@ -507,7 +505,7 @@ body {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  max-height: 260px;
+  max-height: 360px;
   overflow-y: auto;
 }
 .mention-item {
