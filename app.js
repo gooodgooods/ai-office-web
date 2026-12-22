@@ -51,6 +51,7 @@
   let ordersTimer = null;
   let roomTimer = null;
   let participantsTimer = null;
+  let independentTimer = null;
 
   let participantsStatus = [...DEFAULT_PARTICIPANTS_STATUS];
   let mentionOptions = [...DEFAULT_MENTION_OPTIONS];
@@ -107,6 +108,9 @@
     }
     if (typeof resetBirdPanel === "function") {
       resetBirdPanel();
+    }
+    if (typeof resetIndependentPanel === "function") {
+      resetIndependentPanel();
     }
     stopPolling();
     appShell.classList.add("hidden");
@@ -259,7 +263,7 @@
         api("/api/muse-chat/replies"),
       ]);
       const combined = [...(pend.items || []), ...(reps.items || [])]
-        .filter((it) => !it.meeting_id)
+        .filter((it) => !it.meeting_id && !it.review_id)
         .sort((a, b) => (b.created_at || "").localeCompare(a.created_at || ""));
 
       const listEl = document.getElementById("orders-list");
@@ -385,6 +389,7 @@
 
       let hasPending = false;
       for (const it of items) {
+        if (it.review_id) continue; // 결론 비공개 1차 항목은 독립 검토 패널에서 표시
         if (it.status === "pending") hasPending = true;
 
         const isMeeting = Boolean(it.meeting_id);
@@ -421,18 +426,22 @@
     refreshOrders();
     refreshParticipants();
     refreshRoom();
+    refreshIndependentReviews();
     ordersTimer = setInterval(refreshOrders, 25000);
     roomTimer = setInterval(refreshRoom, 28000);
     participantsTimer = setInterval(refreshParticipants, 60000);
+    independentTimer = setInterval(refreshIndependentReviews, 30000);
   }
 
   function stopPolling() {
     if (ordersTimer) clearInterval(ordersTimer);
     if (roomTimer) clearInterval(roomTimer);
     if (participantsTimer) clearInterval(participantsTimer);
+    if (independentTimer) clearInterval(independentTimer);
     ordersTimer = null;
     roomTimer = null;
     participantsTimer = null;
+    independentTimer = null;
   }
 
   function syncOrderNote() {
@@ -1109,6 +1118,241 @@
     birdRefreshBtn.addEventListener("click", () => {
       setBirdNotice("");
       refreshBirdPending({ force: true });
+    });
+  }
+
+  // --- 🔒 결론 비공개 1차 (독립 검토) 패널 ---
+  // 각 AI가 서로의 1차 결론을 보지 못한 상태로 1회씩 독립 검토한다.
+  // 원본 CSV 업로드 없이 텍스트 전용이며, POST /api/independent-review 로 시작한다.
+  const INDEPENDENT_LIST_PATH = "/api/independent-reviews";
+  const INDEPENDENT_CREATE_PATH = "/api/independent-review";
+  const INDEPENDENT_REVIEW_LABEL = "결론 비공개 1차";
+  const INDEPENDENT_ITEM_ORDER = ["gemini", "pickle", "agent-room"];
+  let independentReviews = [];
+  let independentSignature = "";
+  let independentSubmitting = false;
+
+  const independentForm = document.getElementById("independent-form");
+  const independentTopicInput = document.getElementById("independent-topic-input");
+  const independentExcludeCheckbox = document.getElementById("independent-exclude-context");
+  const independentShaInput = document.getElementById("independent-sha256-input");
+  const independentCriteriaInput = document.getElementById("independent-criteria-input");
+  const independentStartBtn = document.getElementById("independent-start-btn");
+  const independentStatusEl = document.getElementById("independent-status");
+  const independentErrorEl = document.getElementById("independent-error");
+  const independentResultsEl = document.getElementById("independent-results");
+
+  function setIndependentError(message) {
+    if (!independentErrorEl) return;
+    independentErrorEl.textContent = message || "";
+    independentErrorEl.classList.toggle("hidden", !message);
+  }
+
+  function setIndependentStatus(text, state) {
+    if (!independentStatusEl) return;
+    independentStatusEl.textContent = text;
+    independentStatusEl.classList.remove("active", "error");
+    if (state) independentStatusEl.classList.add(state);
+  }
+
+  function independentErrorMessage(err) {
+    const status = err && err.status;
+    if (status === 422 || status === 400) return "입력값을 확인해 주세요. 원자료 SHA-256은 64자리 16진수여야 합니다.";
+    if (status === 403) return "이 계정으로는 결론 비공개 1차를 실행할 수 없습니다.";
+    if (status === 401) return "로그인 세션이 만료되었습니다. 다시 로그인해 주세요.";
+    if (status === 429) return "요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.";
+    if (status === 0) return "서버에 연결할 수 없습니다. 잠시 후 다시 시도해 주세요.";
+    return "결론 비공개 1차 실행에 실패했습니다. 잠시 후 다시 시도해 주세요.";
+  }
+
+  function buildIndependentItem(it) {
+    const info = speakerInfo(it.source);
+    const wrap = document.createElement("div");
+    wrap.className = "independent-item";
+
+    const head = document.createElement("div");
+    head.className = "independent-item-head";
+    head.appendChild(el("span", "", `${info.emoji} ${info.label}`));
+    const done = it.status === "done";
+    head.appendChild(
+      el("span", `independent-item-status ${done ? "done" : "pending"}`, done ? "1차 결론 완료" : "1차 결론 대기 중")
+    );
+    wrap.appendChild(head);
+
+    let text = "";
+    if (done) {
+      text = it.reply || (it.auto_error ? `⚠️ 자동 응답 실패: ${it.auto_error}` : "");
+    } else if (it.source === "pickle") {
+      text = "⏳ 오이지가 5분 주기로 확인해 1차 결론을 올려요…";
+    } else if (it.source === "agent-room") {
+      text = "⏳ 무좀이의 1차 결론을 기다리는 중이에요…";
+    } else {
+      text = "⏳ 1차 결론을 기다리는 중이에요…";
+    }
+    wrap.appendChild(el("div", `independent-item-text${done ? "" : " pending"}`, text));
+    return wrap;
+  }
+
+  function buildIndependentReviewCard(review) {
+    const card = document.createElement("div");
+    card.className = "independent-review";
+
+    const head = document.createElement("div");
+    head.className = "independent-review-head";
+    head.appendChild(el("span", "turn-badge independent-badge", `🔒 ${review.badge || INDEPENDENT_REVIEW_LABEL}`));
+    const done = review.status === "completed";
+    head.appendChild(
+      el("span", `independent-item-status ${done ? "done" : "pending"}`, done ? "1차 결론 완료" : "1차 결론 수집 중")
+    );
+    const time = formatTime(review.created_at);
+    if (time) head.appendChild(el("span", "msg-time", time));
+    card.appendChild(head);
+
+    card.appendChild(el("div", "independent-review-topic", review.topic || "(주제 없음)"));
+
+    const meta = document.createElement("div");
+    meta.className = "independent-meta";
+    meta.appendChild(el("span", "", `review_id: ${review.review_id || "-"}`));
+    meta.appendChild(el("span", "", `source_sha256: ${review.source_sha256 || "미입력"}`));
+    meta.appendChild(el("span", "", `criteria_version: ${review.criteria_version || "v1"}`));
+    meta.appendChild(el("span", "", `공통 배경: ${review.include_shared_context ? "포함" : "제외"}`));
+    card.appendChild(meta);
+
+    const items = Array.isArray(review.items) ? review.items : [];
+    if (items.length) {
+      const list = document.createElement("div");
+      list.className = "independent-items";
+      const bySource = {};
+      for (const it of items) bySource[it.source] = it;
+      const order =
+        Array.isArray(review.participants) && review.participants.length ? review.participants : INDEPENDENT_ITEM_ORDER;
+      for (const source of order) {
+        if (bySource[source]) list.appendChild(buildIndependentItem(bySource[source]));
+      }
+      for (const it of items) {
+        if (!order.includes(it.source)) list.appendChild(buildIndependentItem(it));
+      }
+      card.appendChild(list);
+    }
+    return card;
+  }
+
+  function renderIndependentReviews(reviews) {
+    if (!independentResultsEl) return;
+    independentReviews = reviews;
+    const signature = JSON.stringify(reviews);
+    if (signature === independentSignature) return;
+    independentSignature = signature;
+    independentResultsEl.textContent = "";
+    for (const review of reviews.slice(0, 5)) {
+      independentResultsEl.appendChild(buildIndependentReviewCard(review));
+    }
+    if (!independentSubmitting) {
+      if (!reviews.length) {
+        setIndependentStatus("대기 중");
+      } else {
+        const inProgress = reviews.filter((r) => r.status !== "completed").length;
+        setIndependentStatus(
+          inProgress ? `${reviews.length}건 · ${inProgress}건 수집 중` : `${reviews.length}건 완료`,
+          inProgress ? "active" : ""
+        );
+      }
+    }
+  }
+
+  function resetIndependentPanel() {
+    independentReviews = [];
+    independentSignature = "";
+    independentSubmitting = false;
+    if (independentResultsEl) independentResultsEl.textContent = "";
+    setIndependentError("");
+    setIndependentStatus("대기 중");
+  }
+
+  async function refreshIndependentReviews(options = {}) {
+    if (!getToken()) return;
+    try {
+      const data = await api(INDEPENDENT_LIST_PATH);
+      const reviews = Array.isArray(data && data.reviews) ? data.reviews : [];
+      if (options.force) independentSignature = "";
+      renderIndependentReviews(reviews);
+    } catch (err) {
+      if (err && err.status === 401) return;
+      if (options.manual) setIndependentStatus(independentErrorMessage(err), "error");
+    }
+  }
+
+  if (independentForm) {
+    independentForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (independentSubmitting) return;
+      const topic = (independentTopicInput ? independentTopicInput.value : "").trim();
+      const sha = (independentShaInput ? independentShaInput.value : "").trim().toLowerCase();
+      const criteria = ((independentCriteriaInput ? independentCriteriaInput.value : "") || "").trim() || "v1";
+      const excludeSharedContext = independentExcludeCheckbox ? independentExcludeCheckbox.checked : true;
+
+      if (!topic) {
+        setIndependentError("독립 검토할 주제·질문을 입력해 주세요.");
+        if (independentTopicInput) independentTopicInput.focus();
+        return;
+      }
+      if (sha && !/^[0-9a-f]{64}$/.test(sha)) {
+        setIndependentError("원자료 SHA-256은 64자리 16진수 값이어야 합니다. (비워 두면 미입력으로 진행)");
+        if (independentShaInput) independentShaInput.focus();
+        return;
+      }
+
+      setIndependentError("");
+      independentSubmitting = true;
+      if (independentStartBtn) {
+        independentStartBtn.disabled = true;
+        independentStartBtn.textContent = "결론 비공개 1차 진행 중…";
+      }
+      setIndependentStatus("결론 비공개 1차 진행 중…", "active");
+
+      const payload = {
+        topic,
+        criteria_version: criteria,
+        include_shared_context: !excludeSharedContext,
+      };
+      if (sha) payload.source_sha256 = sha;
+
+      try {
+        const res = await api(INDEPENDENT_CREATE_PATH, {
+          method: "POST",
+          body: JSON.stringify(payload),
+        });
+        if (independentTopicInput) independentTopicInput.value = "";
+        if (independentShaInput) independentShaInput.value = "";
+        independentSubmitting = false;
+        await refreshIndependentReviews({ force: true });
+        const waitingLabels = (res && Array.isArray(res.waiting_for) ? res.waiting_for : []).map(
+          (s) => speakerInfo(s).label
+        );
+        setIndependentStatus(
+          `🔒 ${res.review_id} 접수${waitingLabels.length ? ` · ${waitingLabels.join("·")} 대기` : ""}`,
+          "active"
+        );
+      } catch (err) {
+        independentSubmitting = false;
+        if (err && err.status === 401) return;
+        setIndependentError(independentErrorMessage(err));
+        setIndependentStatus("실행 실패", "error");
+      } finally {
+        independentSubmitting = false;
+        if (independentStartBtn) {
+          independentStartBtn.disabled = false;
+          independentStartBtn.textContent = "결론 비공개 1차 시작";
+        }
+      }
+    });
+  }
+
+  const independentRefreshBtn = document.getElementById("independent-refresh-btn");
+  if (independentRefreshBtn) {
+    independentRefreshBtn.addEventListener("click", () => {
+      setIndependentError("");
+      refreshIndependentReviews({ force: true, manual: true });
     });
   }
 

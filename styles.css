@@ -618,6 +618,115 @@ body {
 .bird-item-error { font-size: 12px; color: #fca5a5; flex: 1; min-width: 0; }
 .bird-send-btn { padding: 8px 12px; }
 
+/* === 🔒 결론 비공개 1차 (독립 검토) 패널 === */
+.independent-panel {
+  border: 1px solid rgba(167, 139, 250, 0.28);
+  border-left: 3px solid #a78bfa;
+  border-radius: 14px;
+  padding: 10px;
+  background: #221f33;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.independent-panel-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.independent-panel-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.independent-panel-title strong { font-size: 13px; color: #c4b5fd; }
+.independent-status { font-size: 11.5px; color: var(--muted); }
+.independent-status.active { color: #fbbf24; font-weight: 700; }
+.independent-status.error { color: #fca5a5; }
+.independent-notice { margin: 0; font-size: 11.5px; line-height: 1.45; color: #c4b5fd; }
+.independent-error { margin: 0; font-size: 12px; line-height: 1.45; color: #fca5a5; }
+.independent-form { display: flex; flex-direction: column; gap: 8px; }
+.independent-form textarea,
+.independent-options input[type="text"] {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 8px 10px;
+  font-size: 13px;
+  font-family: inherit;
+  background: var(--surface);
+  color: var(--text);
+  line-height: 1.45;
+}
+.independent-form textarea { resize: vertical; }
+.independent-form textarea::placeholder,
+.independent-options input::placeholder { color: var(--muted-2); }
+.independent-form textarea:focus,
+.independent-options input[type="text"]:focus {
+  outline: none;
+  border-color: #a78bfa;
+  box-shadow: 0 0 0 3px rgba(167, 139, 250, 0.18);
+}
+.independent-options { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.independent-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.independent-check input { accent-color: #a78bfa; width: 15px; height: 15px; }
+.independent-options input[type="text"] { flex: 1 1 180px; width: auto; }
+.independent-start-btn { padding: 9px 12px; align-self: flex-start; }
+.independent-results { display: flex; flex-direction: column; gap: 8px; }
+.independent-results:empty { display: none; }
+.independent-review {
+  background: var(--surface-2);
+  border: 1px solid rgba(167, 139, 250, 0.2);
+  border-radius: 12px;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.independent-review-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.independent-badge {
+  background: rgba(167, 139, 250, 0.2);
+  color: #ddd6fe;
+  border-color: rgba(167, 139, 250, 0.4);
+  margin-bottom: 0;
+}
+.independent-review-topic { font-size: 13px; font-weight: 700; color: var(--text); word-break: break-word; }
+.independent-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  font-size: 11px;
+  color: var(--muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  word-break: break-all;
+}
+.independent-items { display: flex; flex-direction: column; gap: 6px; }
+.independent-item {
+  background: #1c1b2a;
+  border: 1px solid var(--border-soft);
+  border-radius: 9px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.independent-item-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12px; font-weight: 700; }
+.independent-item-status { font-size: 10.5px; font-weight: 600; color: var(--muted); }
+.independent-item-status.done { color: #86efac; }
+.independent-item-status.pending { color: #fbbf24; }
+.independent-item-text {
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: #e5e7eb;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 220px;
+  overflow-y: auto;
+}
+.independent-item-text.pending { color: var(--muted); }
+
 @media (max-width: 480px) {
   .tab-panel { padding: 10px; }
   .tab-btn { font-size: 11.5px; padding: 11px 2px; }
